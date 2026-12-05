@@ -108,7 +108,8 @@ class MainActivity : Activity() {
     private val secondTicker = object : Runnable {
         override fun run() {
             if (timerLabel != null) {
-                if (StudyTimer.phase(this@MainActivity) != shownTimerPhase) render() else updateTimerLabel()
+                val p = StudyTimer.phase(this@MainActivity) + StudyTimer.isPaused(this@MainActivity)
+                if (p != shownTimerPhase) render() else updateTimerLabel()
             }
             handler.postDelayed(this, 1000)
         }
@@ -1099,12 +1100,12 @@ class MainActivity : Activity() {
         val l = timerLabel ?: return
         val phase = StudyTimer.phase(this)
         l.text = if (phase == StudyTimer.IDLE) clock(StudyTimer.studyMin(this) * 60_000L)
-                 else clock(StudyTimer.endAt(this) - System.currentTimeMillis())
+                 else clock(StudyTimer.remainingMs(this))
     }
 
     private fun timerCard(color: Int) {
         val phase = StudyTimer.phase(this)
-        shownTimerPhase = phase
+        shownTimerPhase = phase + StudyTimer.isPaused(this)
         val card = column().apply {
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
@@ -1138,19 +1139,27 @@ class MainActivity : Activity() {
             }, matchWrap(8))
         }
 
-        val btn = label(
-            if (phase == StudyTimer.IDLE) "▶  " + L("ابدأ", "Start") else "■  " + L("إيقاف", "Stop"),
-            16f, Color.BLACK, bold = true
-        ).apply {
+        fun timerButton(text: String, fill: Int, onTap: () -> Unit) = label(text, 16f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(if (phase == StudyTimer.IDLE) color else red, radius = 24)
-            setOnClickListener {
-                if (phase == StudyTimer.IDLE) StudyTimer.start(this@MainActivity) else StudyTimer.stop(this@MainActivity)
-                render()
-            }
+            background = rounded(fill, radius = 24)
+            setOnClickListener { onTap(); render() }
         }
-        card.addView(btn, matchWrap(14))
+        if (phase == StudyTimer.IDLE) {
+            card.addView(timerButton("▶  " + L("ابدأ", "Start"), color) { StudyTimer.start(this@MainActivity) }, matchWrap(14))
+        } else {
+            val paused = StudyTimer.isPaused(this)
+            if (paused) card.addView(label("⏸ " + L("متوقف مؤقتاً", "Paused"), 13f, gold).apply { gravity = Gravity.CENTER }, matchWrap(8))
+            val btns = row()
+            btns.addView(
+                if (paused) timerButton("▶  " + L("كمّل", "Resume"), color) { StudyTimer.resume(this@MainActivity) }
+                else timerButton("⏸  " + L("إيقاف مؤقت", "Pause"), gold) { StudyTimer.pause(this@MainActivity) },
+                LinearLayout.LayoutParams(0, -2, 1f)
+            )
+            btns.addView(timerButton("■  " + L("إنهاء", "End"), red) { StudyTimer.stop(this@MainActivity) },
+                LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+            card.addView(btns, matchWrap(14))
+        }
         content.addView(card, matchWrap(12))
     }
 

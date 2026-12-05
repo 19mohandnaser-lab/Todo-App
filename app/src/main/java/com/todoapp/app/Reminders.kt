@@ -437,6 +437,6 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Lang.load(ctx)
         Daily.ensure(ctx)
-        if (StudyTimer.phase(ctx) != StudyTimer.IDLE) Reminders.scheduleTimer(ctx, maxOf(StudyTimer.endAt(ctx), System.currentTimeMillis() + 5_000))
+        if (StudyTimer.phase(ctx) != StudyTimer.IDLE && !StudyTimer.isPaused(ctx)) Reminders.scheduleTimer(ctx, maxOf(StudyTimer.endAt(ctx), System.currentTimeMillis() + 5_000))
     }
 }

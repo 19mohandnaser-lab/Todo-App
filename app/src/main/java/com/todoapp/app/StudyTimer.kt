@@ -29,28 +29,51 @@ object StudyTimer {
         val now = System.currentTimeMillis()
         val end = now + studyMin(ctx) * 60_000L
         prefs(ctx).edit().putString("phase", STUDY).putLong("endAt", end).putLong("startedAt", now)
-            .putString("taskTitle", taskTitle).apply()
+            .putBoolean("paused", false).putString("taskTitle", taskTitle).apply()
         Reminders.scheduleTimer(ctx, end)
     }
 
-    /** Stop early: the minutes already studied still count. */
+    fun isPaused(ctx: Context): Boolean = phase(ctx) != IDLE && prefs(ctx).getBoolean("paused", false)
+
+    /** Time left in the current phase (frozen while paused). */
+    fun remainingMs(ctx: Context): Long =
+        if (isPaused(ctx)) prefs(ctx).getLong("remaining", 0L)
+        else (endAt(ctx) - System.currentTimeMillis()).coerceAtLeast(0L)
+
+    /** Pause: the countdown freezes and nothing rings until you continue. */
+    fun pause(ctx: Context) {
+        if (phase(ctx) == IDLE || isPaused(ctx)) return
+        val left = remainingMs(ctx)
+        prefs(ctx).edit().putBoolean("paused", true).putLong("remaining", left).apply()
+        Reminders.cancelTimer(ctx)
+    }
+
+    fun resume(ctx: Context) {
+        if (!isPaused(ctx)) return
+        val end = System.currentTimeMillis() + prefs(ctx).getLong("remaining", 0L)
+        prefs(ctx).edit().putBoolean("paused", false).putLong("endAt", end).apply()
+        Reminders.scheduleTimer(ctx, end)
+    }
+
+    /** Stop early: the minutes already studied still count (paused time doesn't). */
     fun stop(ctx: Context) {
         if (phase(ctx) == STUDY) {
-            val minutes = ((System.currentTimeMillis() - startedAt(ctx)) / 60_000L).toInt()
-            TaskStore(ctx).addStudyMinutes(Days.today(), minutes)
+            val studiedMs = studyMin(ctx) * 60_000L - remainingMs(ctx)
+            TaskStore(ctx).addStudyMinutes(Days.today(), (studiedMs / 60_000L).toInt().coerceAtLeast(0))
         }
-        prefs(ctx).edit().putString("phase", IDLE).putLong("endAt", 0L).apply()
+        prefs(ctx).edit().putString("phase", IDLE).putLong("endAt", 0L).putBoolean("paused", false).apply()
         Reminders.cancelTimer(ctx)
     }
 
     /** Called by the alarm when a phase ends. */
     fun onPhaseEnd(ctx: Context) {
+        if (isPaused(ctx)) return
         when (phase(ctx)) {
             STUDY -> {
                 TaskStore(ctx).addStudyMinutes(Days.today(), studyMin(ctx))
                 val now = System.currentTimeMillis()
                 val end = now + breakMin(ctx) * 60_000L
-                prefs(ctx).edit().putString("phase", BREAK).putLong("endAt", end).putLong("startedAt", now).apply()
+                prefs(ctx).edit().putString("phase", BREAK).putLong("endAt", end).putLong("startedAt", now).putBoolean("paused", false).apply()
                 Reminders.scheduleTimer(ctx, end)
                 Reminders.notify(
                     ctx, 770010, Lang.t("☕ وقت الراحة", "☕ Break time"),

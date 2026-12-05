@@ -2,7 +2,7 @@ package com.todoapp.app
 
 /** Short encouraging Egyptian lines for notifications (everything except prayer times). */
 object Cheer {
-    private fun pick(list: List<String>) = list.random()
+    private fun <T> pick(list: List<T>): T = list.random()
 
     /** Notification title and text for a task reminder. */
     fun task(name: String): Pair<String, String> {

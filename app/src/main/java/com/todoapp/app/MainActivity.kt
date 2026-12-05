@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private val TASK = "task"
     private val STATS = "stats"
     private val SETTINGS = "settings"
+    private val EDIT = "edit" // one setting of a task, arg = "taskId|field"
 
     private val stack = ArrayList<Screen>()
     private val screen get() = stack.last()
@@ -92,7 +93,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
-            if (screen.kind != TASK) {
+            if (screen.kind != TASK && screen.kind != EDIT) {
                 checkNewDay()
                 render()
                 maybeAskEndOfDay()
@@ -147,7 +148,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(secondTicker)
         handler.post(ticker)
         handler.post(secondTicker)
-        if (screen.kind == TASK) render()
+        if (screen.kind == TASK || screen.kind == EDIT) render()
     }
 
     override fun onPause() {
@@ -163,6 +164,7 @@ class MainActivity : Activity() {
         if (stack.size > 1) {
             stack.removeAt(stack.size - 1)
             render(); scroll.scrollTo(0, 0)
+            slideIn(forward = false)
         } else {
             @Suppress("DEPRECATION")
             super.onBackPressed()
@@ -172,6 +174,18 @@ class MainActivity : Activity() {
     private fun go(s: Screen) {
         stack.add(s)
         render(); scroll.scrollTo(0, 0)
+        slideIn(forward = true)
+    }
+
+    /** Pages slide in from the side like a real app: new pages from the end, going back from the start. */
+    private fun slideIn(forward: Boolean) {
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val towardEnd = if (Lang.isArabic) -1f else 1f
+        content.animate().cancel()
+        content.translationX = (if (forward) towardEnd else -towardEnd) * w * 0.35f
+        content.alpha = 0f
+        content.animate().translationX(0f).alpha(1f).setDuration(240)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
     }
 
     private fun back() {
@@ -423,6 +437,7 @@ class MainActivity : Activity() {
             CAT -> renderCategory(screen.arg ?: Cats.STUDY)
             TODAY -> renderToday()
             TASK -> renderTask(screen.arg ?: "")
+            EDIT -> renderEditor(screen.arg ?: "")
             STATS -> renderStats()
             SETTINGS -> renderSettings()
         }
@@ -1086,34 +1101,12 @@ class MainActivity : Activity() {
             t.reminderMin?.let { optionRow(L("الوقت", "Time"), Days.timeLabel(it)) {} }
             t.deadlineMin?.let { optionRow(L("لحد", "Until"), Days.timeLabel(it)) {} }
         } else {
+            fun open(field: String) { draftFor = null; go(Screen(EDIT, "${t.id}|$field")) }
             optionRow(if (t.alarm) "🔔 " + L("منبه", "Alarm") else "⏰ " + L("تذكير", "Reminder"),
-                t.reminderMin?.let { Days.timeLabel(it) } ?: L("من غير وقت", "None")) {
-                AlertDialog.Builder(this).setItems(arrayOf(L("حدد وقت", "Pick a time"), L("من غير وقت", "None"))) { _, w ->
-                    if (w == 0) pickTime(L("وقت التذكير", "Reminder time"), t.reminderMin) { m -> t.reminderMin = m; save(); Reminders.schedule(this, t); render() }
-                    else { t.reminderMin = null; t.alarm = false; save(); Reminders.cancel(this, t); render() }
-                }.show()
-            }
-            optionRow("🔔 " + L("يرن زي المنبه", "Ring like an alarm"), onOff(t.alarm)) {
-                if (!t.alarm && t.reminderMin == null) {
-                    pickTime(L("وقت المنبه", "Alarm time"), null) { m ->
-                        t.reminderMin = m; t.alarm = true; save(); Reminders.schedule(this, t); render()
-                    }
-                } else { t.alarm = !t.alarm; save(); Reminders.schedule(this, t); render() }
-            }
+                t.reminderMin?.let { Days.timeLabel(it) + if (t.alarm) " · " + L("بيرن", "rings") else "" } ?: L("من غير وقت", "None")) { open("time") }
             optionRow("⏳ " + L("الديدلاين", "Deadline"),
-                t.deadlineMin?.let { L("خاص ", "Own ") + Days.timeLabel(it) } ?: L("زي القسم واليوم", "Same as section/day")) {
-                AlertDialog.Builder(this).setItems(arrayOf(L("ديدلاين خاص بيها", "Own deadline"), L("زي الباقي", "Same as others"))) { _, w ->
-                    if (w == 0) pickTime(L("ديدلاين المهمة دي", "Deadline for this task"), t.deadlineMin) { m -> t.deadlineMin = m; save(); render() }
-                    else { t.deadlineMin = null; save(); render() }
-                }.show()
-            }
-            optionRow("🔁 " + L("تتكرر", "Repeat"), when (t.repeat) {
-                Repeat.NONE -> L("لأ", "No"); Repeat.DAILY -> L("كل يوم", "Daily"); Repeat.WEEKLY -> L("كل أسبوع", "Weekly")
-            }) {
-                AlertDialog.Builder(this).setItems(arrayOf(L("لأ", "No"), L("كل يوم", "Daily"), L("كل أسبوع", "Weekly"))) { _, w ->
-                    t.repeat = Repeat.values()[w]; save(); render()
-                }.show()
-            }
+                t.deadlineMin?.let { L("خاص ", "Own ") + Days.timeLabel(it) } ?: L("زي القسم واليوم", "Same as section/day")) { open("deadline") }
+            optionRow("🔁 " + L("تتكرر", "Repeat"), repeatName(t.repeat)) { open("repeat") }
         }
 
         // Steps
@@ -1196,6 +1189,134 @@ class MainActivity : Activity() {
                 setOnClickListener { confirmDelete(t) }
             }, matchWrap(8))
         }
+    }
+
+    private fun repeatName(r: Repeat) = when (r) {
+        Repeat.NONE -> L("لأ", "No"); Repeat.DAILY -> L("كل يوم", "Daily"); Repeat.WEEKLY -> L("كل أسبوع", "Weekly")
+    }
+
+    // ---------------- One task setting, as its own page ----------------
+
+    // Changes on the setting page stay here until "Save".
+    private var draftFor: String? = null
+    private var draftTime: Int? = null
+    private var draftAlarm = false
+    private var draftDeadline: Int? = null
+    private var draftRepeat = Repeat.NONE
+    private var tappedIcon: View? = null
+
+    private fun choiceCard(icon: String, title: String, subtitle: String?, selected: Boolean, color: Int, onTap: () -> Unit): View {
+        val r = row().apply {
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = rounded(if (selected) tinted(color, 0.22f) else cardColor(), if (selected) color else null, radius = 16)
+        }
+        val iconView = label(icon, 22f).apply { setPadding(0, 0, dp(14), 0) }
+        r.setOnClickListener { tappedIcon = iconView; onTap() }
+        r.addView(iconView)
+        val col = column()
+        col.addView(label(title, 16f, if (selected) white else white, bold = selected))
+        if (subtitle != null) col.addView(label(subtitle, 12f, sub))
+        r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+        r.addView(label(if (selected) "●" else "○", 18f, if (selected) color else sub))
+        return r
+    }
+
+    private fun timePickerView(initial: Int, onChange: (Int) -> Unit): View {
+        val tp = android.widget.TimePicker(this)
+        tp.setIs24HourView(false)
+        tp.hour = initial / 60
+        tp.minute = initial % 60
+        tp.setOnTimeChangedListener { _, h, m -> onChange(h * 60 + m) }
+        val box = FrameLayout(this).apply {
+            background = rounded(cardColor(), radius = 18)
+            setPadding(dp(4), dp(8), dp(4), dp(8))
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        box.addView(tp, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL))
+        return box
+    }
+
+    private fun renderEditor(arg: String) {
+        val (id, field) = arg.split("|").let { it[0] to it.getOrElse(1) { "time" } }
+        val t = tasks.firstOrNull { it.id == id } ?: run { stack.removeAt(stack.size - 1); render(); return }
+        val color = cat(t.catId)?.let { Cats.colorOf(it) } ?: accent
+        if (draftFor != arg) {
+            draftFor = arg
+            draftTime = t.reminderMin; draftAlarm = t.alarm; draftDeadline = t.deadlineMin; draftRepeat = t.repeat
+        }
+
+        header(when (field) {
+            "deadline" -> L("الديدلاين", "Deadline")
+            "repeat" -> L("التكرار", "Repeat")
+            else -> L("المعاد والتنبيه", "Time and alert")
+        }, showBack = true)
+        content.addView(label(t.displayTitle(), 14f, sub).apply { setPadding(0, dp(4), 0, dp(8)) })
+
+        val defaultTime = ((Days.nowMinute() / 60 + 1) * 60).coerceAtMost(23 * 60)
+        when (field) {
+            "time" -> {
+                content.addView(choiceCard("🚫", L("من غير وقت", "No time"), L("مش هيوصلك تنبيه", "No notification"),
+                    draftTime == null, color) { draftTime = null; draftAlarm = false; render() }, matchWrap(6))
+                content.addView(choiceCard("⏰", L("في وقت محدد", "At a set time"), draftTime?.let { Days.timeLabel(it) },
+                    draftTime != null, color) { if (draftTime == null) draftTime = defaultTime; render() }, matchWrap(8))
+                if (draftTime != null) {
+                    content.addView(timePickerView(draftTime!!) { draftTime = it }, matchWrap(12))
+                    sectionTitle(L("نوع التنبيه", "Alert type"))
+                    content.addView(choiceCard("🔕", L("إشعار عادي", "Notification"), L("رسالة تشجيعية بصوت التذكير", "With the reminder sound"),
+                        !draftAlarm, color) { draftAlarm = false; render() }, matchWrap(6))
+                    val bellColor = Color.parseColor("#FFB74D")
+                    content.addView(choiceCard("🔔", L("يرن زي المنبه", "Ring like an alarm"), L("صفحة كاملة لحد ما توقفه", "Full screen until you stop it"),
+                        draftAlarm, bellColor) {
+                        if (!draftAlarm) {
+                            draftAlarm = true
+                            tappedIcon?.let { glow(it, "🔔", bellColor) }
+                        }
+                        render()
+                    }, matchWrap(6))
+                }
+            }
+            "deadline" -> {
+                val inherited = store.effectiveDeadline(Task(title = "", day = t.day, catId = t.catId), cats)
+                content.addView(choiceCard("📅", L("زي القسم واليوم", "Same as section/day"),
+                    inherited?.let { L("لحد ", "Until ") + Days.timeLabel(it) } ?: L("مفيش ديدلاين متحدد", "No deadline set"),
+                    draftDeadline == null, color) { draftDeadline = null; render() }, matchWrap(6))
+                content.addView(choiceCard("⏳", L("ديدلاين خاص بالمهمة دي", "Own deadline"), draftDeadline?.let { Days.timeLabel(it) },
+                    draftDeadline != null, color) { if (draftDeadline == null) draftDeadline = inherited ?: defaultTime; render() }, matchWrap(8))
+                if (draftDeadline != null) content.addView(timePickerView(draftDeadline!!) { draftDeadline = it }, matchWrap(12))
+            }
+            else -> {
+                listOf(
+                    Triple(Repeat.NONE, "1️⃣", L("مرة واحدة بس", "Just once")),
+                    Triple(Repeat.DAILY, "🔁", L("كل يوم", "Every day")),
+                    Triple(Repeat.WEEKLY, "📆", L("كل أسبوع في نفس اليوم", "Every week, same day"))
+                ).forEach { (r, icon, name) ->
+                    content.addView(choiceCard(icon, name, null, draftRepeat == r, color) { draftRepeat = r; render() }, matchWrap(6))
+                }
+            }
+        }
+
+        // Clear save button
+        content.addView(label("✔  " + L("حفظ", "Save"), 17f, Color.BLACK, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(15), dp(12), dp(15))
+            background = rounded(color, radius = 28)
+            setOnClickListener {
+                when (field) {
+                    "time" -> { t.reminderMin = draftTime; t.alarm = draftAlarm && draftTime != null }
+                    "deadline" -> t.deadlineMin = draftDeadline
+                    else -> t.repeat = draftRepeat
+                }
+                save(); Reminders.schedule(this@MainActivity, t)
+                draftFor = null
+                Toast.makeText(this@MainActivity, L("اتحفظ ✔", "Saved ✔"), Toast.LENGTH_SHORT).show()
+                back()
+            }
+        }, matchWrap(22))
+        content.addView(label(L("إلغاء", "Cancel"), 15f, sub).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(6))
+            setOnClickListener { draftFor = null; back() }
+        }, matchWrap())
     }
 
     // ---------------- Stats ----------------

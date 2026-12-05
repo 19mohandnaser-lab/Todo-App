@@ -819,7 +819,11 @@ class MainActivity : Activity() {
             outer.addView(label("★", 20f, if (t.important) gold else starOff).apply {
                 gravity = Gravity.CENTER
                 contentDescription = L("مهمة", "Important")
-                setOnClickListener { t.important = !t.important; save(); render() }
+                setOnClickListener { v ->
+                    t.important = !t.important
+                    if (t.important) glow(v, "★", gold)
+                    save(); render()
+                }
             }, LinearLayout.LayoutParams(dp(32), dp(44)))
         }
 
@@ -848,6 +852,21 @@ class MainActivity : Activity() {
         if (info.isNotEmpty()) middle.addView(label(info.joinToString(" · "), 12f, if (late) red else sub))
         card.addView(middle, LinearLayout.LayoutParams(0, -2, 1f))
 
+        // Bell: tasks with a time can ring like an alarm clock.
+        if (t.fixedKey == null && t.reminderMin != null && !t.done) {
+            val bellOn = Color.parseColor("#FFB74D")
+            card.addView(label("🔔", 18f).apply {
+                gravity = Gravity.CENTER
+                alpha = if (t.alarm) 1f else 0.3f
+                contentDescription = L("يرن زي المنبه", "Ring like an alarm")
+                setOnClickListener { v ->
+                    t.alarm = !t.alarm
+                    if (t.alarm) glow(v, "🔔", bellOn)
+                    save(); Reminders.schedule(this@MainActivity, t); render()
+                }
+            }, LinearLayout.LayoutParams(dp(36), dp(36)))
+        }
+
         outer.addView(card, LinearLayout.LayoutParams(0, -2, 1f))
         return outer
     }
@@ -858,6 +877,50 @@ class MainActivity : Activity() {
         save(); render()
         val sectionDone = t.done && tasks.filter { it.day == t.day && it.catId == t.catId }.all { it.done }
         if (sectionDone) cheer() else maybeAskEndOfDay()
+    }
+
+    /**
+     * Makes an icon light up from the inside out: a soft light spreads from its center
+     * and a ring grows outward, while a copy of the icon pops on top.
+     */
+    private fun glow(anchor: View, glyph: String, color: Int) {
+        val at = IntArray(2); anchor.getLocationInWindow(at)
+        val base = IntArray(2); rootFrame.getLocationInWindow(base)
+        val cx = at[0] - base[0] + anchor.width / 2
+        val cy = at[1] - base[1] + anchor.height / 2
+        val size = dp(120)
+
+        fun place(v: View, w: Int) = FrameLayout.LayoutParams(w, w).apply {
+            leftMargin = cx - w / 2; topMargin = cy - w / 2
+        }
+
+        val light = View(this).apply {
+            background = GradientDrawable().apply {
+                gradientType = GradientDrawable.RADIAL_GRADIENT
+                gradientRadius = size / 2f
+                colors = intArrayOf(withAlpha(color, 0.75f), withAlpha(color, 0.25f), Color.TRANSPARENT)
+            }
+            scaleX = 0.15f; scaleY = 0.15f; alpha = 1f
+        }
+        val ring = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), color)
+            }
+            scaleX = 0.2f; scaleY = 0.2f
+        }
+        val icon = label(glyph, 22f, color).apply { gravity = Gravity.CENTER }
+
+        rootFrame.addView(light, place(light, size))
+        rootFrame.addView(ring, place(ring, size))
+        rootFrame.addView(icon, place(icon, dp(44)))
+
+        light.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(650).withEndAction { rootFrame.removeView(light) }.start()
+        ring.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(700).withEndAction { rootFrame.removeView(ring) }.start()
+        icon.animate().scaleX(1.7f).scaleY(1.7f).setDuration(180).withEndAction {
+            icon.animate().scaleX(1f).scaleY(1f).alpha(0f).setDuration(380).withEndAction { rootFrame.removeView(icon) }.start()
+        }.start()
     }
 
     /** A small, short "well done" in the middle of the screen when a whole section is finished. */

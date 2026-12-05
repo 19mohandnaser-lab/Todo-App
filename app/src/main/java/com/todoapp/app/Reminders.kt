@@ -318,7 +318,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 if (task.alarm) Reminders.ringAlarm(ctx, id, name)
                 else if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers) {
                     Reminders.notifyPrayer(ctx, id, task.fixedKey!!)
-                    if (AppSettings.adhanVoice(ctx)) AdhanVoice.play(ctx, goAsync())
+                    if (AppSettings.adhanVoice(ctx)) Adhan.play(ctx, pending = goAsync())
                 }
                 else {
                     val (t, text) = Cheer.task(name)

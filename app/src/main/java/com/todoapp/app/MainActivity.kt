@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private val reqAlarmSound = 15
     private val reqBackupSave = 16
     private val reqBackupLoad = 17
+    private val reqAdhanFile = 18
 
     private lateinit var store: TaskStore
     private var tasks: MutableList<Task> = mutableListOf()
@@ -1317,11 +1318,13 @@ class MainActivity : Activity() {
         }
 
         sectionTitle(L("الصلاة", "Prayer"))
-        optionRow("🔊 " + L("صوت الأذان (الله أكبر)", "Adhan voice (Allahu Akbar)"), onOff(AppSettings.adhanVoice(this))) {
-            val on = !AppSettings.adhanVoice(this)
-            AppSettings.setAdhanVoice(this, on)
-            if (on) AdhanVoice.play(this, null) // let them hear it
-            render()
+        optionRow("🔊 " + L("صوت الأذان", "Adhan sound"),
+            if (AppSettings.adhanVoice(this)) Adhan.name(this, Adhan.current(this)) else L("مقفول", "Off")) { adhanMenu() }
+        if (AppSettings.adhanVoice(this) && Adhan.fileOf(this, Adhan.current(this)) != null) {
+            optionRow(L("طول الأذان", "Adhan length"),
+                if (AppSettings.adhanFull(this)) L("الأذان كامل", "Full adhan") else L("البداية بس", "Beginning only")) {
+                AppSettings.setAdhanFull(this, !AppSettings.adhanFull(this)); render()
+            }
         }
         optionRow(L("رسمة الصلاة", "Prayer drawing"), poseName(AppSettings.prayerPose(this))) { posePicker() }
         optionRow(L("أذكار الصباح والمسا", "Morning and evening azkar"), onOff(AppSettings.azkar(this))) {
@@ -1330,6 +1333,51 @@ class MainActivity : Activity() {
         optionRow(L("سورة الكهف يوم الجمعة", "Surat Al-Kahf on Friday"), onOff(AppSettings.kahf(this))) {
             AppSettings.setKahf(this, !AppSettings.kahf(this)); tasks = Daily.ensure(this); render()
         }
+    }
+
+    private fun adhanMenu() {
+        val files = Adhan.files(this)
+        val choices = mutableListOf<Pair<String, () -> Unit>>()
+        val cur = if (AppSettings.adhanVoice(this)) Adhan.current(this) else ""
+        fun mark(c: String) = if (c == cur) "✔  " else ""
+        fun choose(c: String) {
+            AppSettings.setAdhanVoice(this, true)
+            AppSettings.setAdhanSound(this, c)
+            Adhan.stop(this)
+            Adhan.play(this, preview = true)
+            render()
+        }
+        files.forEach { f ->
+            val c = Adhan.fileChoice(f)
+            choices.add(mark(c) + "🕌 " + f.nameWithoutExtension to { choose(c) })
+        }
+        choices.add("➕ " + L("ضيف أذان من ملفات الموبايل (mp3)", "Add an adhan file (mp3)") to {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "audio/*"
+            }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, reqAdhanFile)
+            } catch (e: ActivityNotFoundException) {
+                Toast.makeText(this, L("مش لاقي ملفات", "No file picker found"), Toast.LENGTH_LONG).show()
+            }
+        })
+        choices.add(mark(Adhan.TTS) + L("الله أكبر بصوت الموبايل", "Allahu Akbar, phone voice") to { choose(Adhan.TTS) })
+        choices.add(mark(Adhan.BEEP) + L("رنة إشعار عادية", "Plain ring") to { choose(Adhan.BEEP) })
+        choices.add((if (cur.isEmpty()) "✔  " else "") + L("من غير صوت (إشعار مكتوب بس)", "No sound (text only)") to {
+            AppSettings.setAdhanVoice(this, false); Adhan.stop(this); render()
+        })
+        if (files.isNotEmpty()) choices.add("🗑 " + L("امسح أذان من اللي ضفتهم", "Remove an added adhan") to {
+            AlertDialog.Builder(this).setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, w ->
+                files[w].delete(); render()
+            }.show()
+            Unit
+        })
+        AlertDialog.Builder(this)
+            .setTitle(L("صوت الأذان", "Adhan sound"))
+            .setItems(choices.map { it.first }.toTypedArray()) { _, w -> choices[w].second() }
+            .show()
     }
 
     private fun poseName(p: Int) = when (p) { 0 -> L("قيام", "Standing"); 1 -> L("ركوع", "Bowing"); else -> L("سجود", "Prostrating") }
@@ -1771,6 +1819,20 @@ class MainActivity : Activity() {
                     previewSound(uri)
                 }
                 render()
+            }
+            reqAdhanFile -> {
+                val uri = data.data ?: return
+                val f = try { Adhan.add(this, uri) } catch (e: Exception) { null }
+                if (f == null) {
+                    Toast.makeText(this, L("مقدرتش أفتح الملف ده", "Couldn't open that file"), Toast.LENGTH_LONG).show()
+                } else {
+                    AppSettings.setAdhanVoice(this, true)
+                    AppSettings.setAdhanSound(this, Adhan.fileChoice(f))
+                    Adhan.stop(this)
+                    Adhan.play(this, preview = true)
+                    Toast.makeText(this, L("اتضاف الأذان ✔", "Adhan added ✔"), Toast.LENGTH_LONG).show()
+                    render()
+                }
             }
             reqBackupSave -> {
                 val uri = data.data ?: return

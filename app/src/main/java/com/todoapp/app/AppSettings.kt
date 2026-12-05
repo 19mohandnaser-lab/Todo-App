@@ -35,6 +35,13 @@ object AppSettings {
     fun adhanVoice(ctx: Context): Boolean = prefs(ctx).getBoolean("adhanVoice", true)
     fun setAdhanVoice(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("adhanVoice", on).apply()
 
+    /** Which adhan plays: Adhan.TTS, Adhan.BEEP or "file:<name>". */
+    fun adhanSound(ctx: Context): String = prefs(ctx).getString("adhanSound", Adhan.TTS) ?: Adhan.TTS
+    fun setAdhanSound(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanSound", v).apply()
+    /** Play the whole adhan file, or only its beginning. */
+    fun adhanFull(ctx: Context): Boolean = prefs(ctx).getBoolean("adhanFull", false)
+    fun setAdhanFull(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("adhanFull", on).apply()
+
     fun kahf(ctx: Context): Boolean = prefs(ctx).getBoolean("kahf", true)
     fun setKahf(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("kahf", on).apply()
 

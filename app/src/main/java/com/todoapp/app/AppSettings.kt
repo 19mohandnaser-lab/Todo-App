@@ -28,6 +28,21 @@ object AppSettings {
     fun deadlineWarning(ctx: Context): Boolean = prefs(ctx).getBoolean("deadlineWarning", true)
     fun setDeadlineWarning(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("deadlineWarning", on).apply()
 
+    fun azkar(ctx: Context): Boolean = prefs(ctx).getBoolean("azkar", true)
+    fun setAzkar(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("azkar", on).apply()
+
+    fun kahf(ctx: Context): Boolean = prefs(ctx).getBoolean("kahf", true)
+    fun setKahf(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("kahf", on).apply()
+
+    /** Drawing on the prayer card: 0 standing, 1 bowing (ruku), 2 prostrating (sujood). */
+    fun prayerPose(ctx: Context): Int = prefs(ctx).getInt("pose", 2)
+    fun setPrayerPose(ctx: Context, v: Int) = prefs(ctx).edit().putInt("pose", v).apply()
+
+    fun morningOn(ctx: Context): Boolean = prefs(ctx).getBoolean("morningOn", true)
+    fun setMorningOn(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("morningOn", on).apply()
+    fun morningMin(ctx: Context): Int = prefs(ctx).getInt("morningMin", 7 * 60)
+    fun setMorningMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("morningMin", v).apply()
+
     /** Channels can't change sound after creation, so a new version is made on every change. */
     fun channelVersion(ctx: Context): Int = prefs(ctx).getInt("channelVersion", 1)
     fun bumpChannelVersion(ctx: Context) = prefs(ctx).edit().putInt("channelVersion", channelVersion(ctx) + 1).apply()

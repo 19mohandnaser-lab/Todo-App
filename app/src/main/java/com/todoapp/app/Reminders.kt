@@ -17,11 +17,19 @@ object Reminders {
     const val ACTION_SNOOZE = "com.todoapp.app.SNOOZE"
     const val ACTION_STOP = "com.todoapp.app.STOP"
     const val ACTION_DEADLINE = "com.todoapp.app.DEADLINE"
+    const val ACTION_DAILY = "com.todoapp.app.DAILY"
+    const val ACTION_MORNING = "com.todoapp.app.MORNING"
+    const val ACTION_TIMER = "com.todoapp.app.TIMER"
+    const val TIMER_ID = "study_timer"
+    const val ACTION_APPT = "com.todoapp.app.APPT"
     const val EXTRA_ID = "id"
     const val EXTRA_TITLE = "title"
     const val SNOOZE_MINUTES = 10
     const val WARN_BEFORE_MINUTES = 30
     private const val DEADLINE_CODE = 770001
+    private const val DAILY_CODE = 770003
+    private const val MORNING_CODE = 770004
+    private const val TIMER_CODE = 770005
 
     // ---------- Channels (one for normal reminders, one that rings like an alarm) ----------
 
@@ -88,7 +96,7 @@ object Reminders {
     fun schedule(ctx: Context, t: Task) {
         cancel(ctx, t)
         val min = t.reminderMin ?: return
-        if (t.done != null) return
+        if (t.done) return
         val at = Days.millis(t.day, min)
         if (at <= System.currentTimeMillis()) return
         setAlarm(ctx, at, broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
@@ -131,11 +139,50 @@ object Reminders {
     }
 
     /** After a restart or a new day: set every alarm again. */
-    fun rescheduleAll(ctx: Context) {
+    fun rescheduleAll(ctx: Context, tasks: List<Task>? = null) {
         val store = TaskStore(ctx)
         val today = Days.today()
-        store.load().filter { it.day >= today }.forEach { schedule(ctx, it) }
+        (tasks ?: store.load()).filter { it.day >= today }.forEach { schedule(ctx, it) }
         store.dayDeadline(today)?.let { scheduleDeadlineWarning(ctx, today, it) }
+    }
+
+    private fun simple(ctx: Context, action: String, code: Int): PendingIntent {
+        val i = Intent(ctx, ReminderReceiver::class.java).apply { this.action = action }
+        return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /** Runs Daily.ensure a few minutes after midnight, so prayer reminders exist even if the app isn't opened. */
+    fun scheduleDaily(ctx: Context) {
+        val at = Days.millis(Days.offset(Days.today(), 1), 5)
+        setAlarm(ctx, at, simple(ctx, ACTION_DAILY, DAILY_CODE))
+    }
+
+    fun scheduleMorning(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = simple(ctx, ACTION_MORNING, MORNING_CODE)
+        am.cancel(pi)
+        if (!AppSettings.morningOn(ctx)) return
+        val min = AppSettings.morningMin(ctx)
+        var at = Days.millis(Days.today(), min)
+        if (at <= System.currentTimeMillis()) at = Days.millis(Days.offset(Days.today(), 1), min)
+        setAlarm(ctx, at, pi)
+    }
+
+    private fun apptIntent(ctx: Context, a: Appointment): PendingIntent =
+        broadcast(ctx, ACTION_APPT, a.id, a.title, a.id.hashCode() + 7)
+
+    fun scheduleAppointment(ctx: Context, a: Appointment, at: Long) = setAlarm(ctx, at, apptIntent(ctx, a))
+
+    fun cancelAppointment(ctx: Context, a: Appointment) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.cancel(apptIntent(ctx, a))
+    }
+
+    fun scheduleTimer(ctx: Context, at: Long) = setAlarm(ctx, at, simple(ctx, ACTION_TIMER, TIMER_CODE))
+
+    fun cancelTimer(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.cancel(simple(ctx, ACTION_TIMER, TIMER_CODE))
     }
 
     // ---------- Notifications ----------
@@ -232,11 +279,16 @@ class ReminderReceiver : BroadcastReceiver() {
         when (intent.action) {
             Reminders.ACTION_REMIND -> {
                 if (id == null) return
+                if (id == Reminders.TIMER_ID) {
+                    Reminders.ringAlarm(ctx, id, title ?: "")
+                    return
+                }
                 // Skip if the task was marked or deleted in the meantime.
                 val task = TaskStore(ctx).load().firstOrNull { it.id == id } ?: return
-                if (task.done != null) return
-                if (task.alarm) Reminders.ringAlarm(ctx, id, task.title)
-                else Reminders.notify(ctx, id.hashCode(), Lang.t("⏰ تذكير", "⏰ Reminder"), task.title, snoozeId = id)
+                if (task.done) return
+                val name = task.displayTitle()
+                if (task.alarm) Reminders.ringAlarm(ctx, id, name)
+                else Reminders.notify(ctx, id.hashCode(), if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers) Lang.t("🕌 حان وقت الصلاة", "🕌 Prayer time") else Lang.t("⏰ تذكير", "⏰ Reminder"), name, snoozeId = id)
             }
             Reminders.ACTION_SNOOZE -> {
                 if (id == null || title == null) return
@@ -245,11 +297,30 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.ACTION_STOP -> {
                 if (id != null) Reminders.dismiss(ctx, id)
             }
+            Reminders.ACTION_DAILY -> Daily.ensure(ctx)
+            Reminders.ACTION_APPT -> {
+                val a = Appointments.load(ctx).firstOrNull { it.id == id } ?: return
+                Reminders.notify(
+                    ctx, a.id.hashCode() + 8,
+                    (if (a.special) "⭐ " else "📅 ") + Lang.t("معاد كمان ${Appointments.REMIND_BEFORE} دقيقة", "In ${Appointments.REMIND_BEFORE} minutes"),
+                    a.title + " · " + Days.timeLabel(a.minute)
+                )
+                Appointments.scheduleAll(ctx)
+            }
+            Reminders.ACTION_TIMER -> StudyTimer.onPhaseEnd(ctx)
+            Reminders.ACTION_MORNING -> {
+                Daily.morningText(ctx)?.let {
+                    Reminders.notify(ctx, 770011, Lang.t("☀️ صباح الخير", "☀️ Good morning"), it)
+                }
+                Reminders.scheduleMorning(ctx)
+            }
             Reminders.ACTION_DEADLINE -> {
                 if (!AppSettings.deadlineWarning(ctx)) return
                 val store = TaskStore(ctx)
                 val today = Days.today()
-                val left = store.load().count { it.day == today && it.done != true && it.deadlineMin == null }
+                val cats = store.loadCats()
+                val dl = store.dayDeadline(today)
+                val left = store.load().count { it.day == today && !it.done && store.effectiveDeadline(it, cats) == dl }
                 if (left > 0) {
                     Reminders.notify(
                         ctx, 770002, Lang.t("⌛ الديدلاين قرّب", "⌛ Deadline is close"),
@@ -267,6 +338,7 @@ class ReminderReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Lang.load(ctx)
-        Reminders.rescheduleAll(ctx)
+        Daily.ensure(ctx)
+        if (StudyTimer.phase(ctx) != StudyTimer.IDLE) Reminders.scheduleTimer(ctx, maxOf(StudyTimer.endAt(ctx), System.currentTimeMillis() + 5_000))
     }
 }

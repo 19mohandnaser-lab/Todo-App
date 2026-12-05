@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private val SETTINGS = "settings"
     private val EDIT = "edit" // one setting of a task, arg = "taskId|field"
     private val SETUP = "setup" // making sure notifications arrive with the app closed
+    private val TRASH = "trash"
 
     private val stack = ArrayList<Screen>()
     private val screen get() = stack.last()
@@ -550,6 +551,7 @@ class MainActivity : Activity() {
             TASK -> renderTask(screen.arg ?: "")
             EDIT -> renderEditor(screen.arg ?: "")
             SETUP -> renderSetup()
+            TRASH -> renderTrash()
             STATS -> renderStats()
             SETTINGS -> renderSettings()
         }
@@ -773,6 +775,7 @@ class MainActivity : Activity() {
                 del.setTextColor(red)
                 del.setOnClickListener {
                     if (existing != null) {
+                        Trash.add(this, TrashItem(kind = "appt", label = existing.title, data = existing.toJson()))
                         Appointments.cancelAll(this, existing)
                         appts.remove(existing)
                         Appointments.save(this, appts)
@@ -1507,6 +1510,9 @@ class MainActivity : Activity() {
         optionRow("🔔 " + L("الإشعارات توصل والتطبيق مقفول", "Notifications with the app closed"),
             if (problems == 0) "✅" else "⚠️ " + L("محتاج ظبط", "Needs setup")) { go(Screen(SETUP)) }
 
+        val binCount = Trash.load(this).size
+        optionRow("🗑 " + L("سلة المهملات", "Recycle bin"), if (binCount == 0) L("فاضية", "Empty") else "$binCount") { go(Screen(TRASH)) }
+
         sectionTitle(L("حفظ المهام", "Keep your tasks"))
         optionRow("💾 " + L("احفظ نسخة من مهامك", "Save a backup"), null) {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
@@ -1791,6 +1797,9 @@ class MainActivity : Activity() {
                     4 -> AlertDialog.Builder(this)
                         .setTitle(L("تمسح \"${c.name}\" وكل مهامه؟", "Delete \"${c.name}\" and all its tasks?"))
                         .setPositiveButton(L("امسح", "Delete")) { _, _ ->
+                            val arr = org.json.JSONArray(); tasks.filter { it.catId == c.id }.forEach { arr.put(it.toJson()) }
+                            Trash.add(this, TrashItem(kind = "section", label = c.icon + " " + c.name,
+                                data = org.json.JSONObject().put("cat", c.toJson()).put("tasks", arr)))
                             tasks.filter { it.catId == c.id }.forEach { Reminders.cancel(this, it) }
                             tasks.removeAll { it.catId == c.id }
                             cats.remove(c)
@@ -1956,6 +1965,11 @@ class MainActivity : Activity() {
 
     private fun confirmDelete(t: Task) {
         fun remove(list: List<Task>) {
+            if (list.isNotEmpty()) {
+                val arr = org.json.JSONArray(); list.forEach { arr.put(it.toJson()) }
+                Trash.add(this, TrashItem(kind = "task", label = t.title, data = org.json.JSONObject().put("tasks", arr)))
+                Toast.makeText(this, L("اتنقلت لسلة المهملات 🗑", "Moved to the bin 🗑"), Toast.LENGTH_SHORT).show()
+            }
             list.forEach { Reminders.cancel(this, it) }
             val ids = list.map { it.id }.toSet()
             editingTask = null; editTitle = null; editNote = null
@@ -1988,6 +2002,93 @@ class MainActivity : Activity() {
                 }.show()
         }
     }
+
+    // ---------------- Recycle bin ----------------
+
+    private fun renderTrash() {
+        header(L("سلة المهملات", "Recycle bin"), showBack = true)
+        content.addView(label(L("اللي بتمسحه بيفضل هنا ${Trash.KEEP_DAYS} أيام، ولو مرجّعتهوش بيتمسح نهائي.",
+            "Deleted things stay here ${Trash.KEEP_DAYS} days, then they're gone for good."), 13f, sub).apply { setPadding(0, dp(6), 0, dp(6)) })
+        val items = Trash.load(this)
+        if (items.isEmpty()) {
+            content.addView(label("🗑\n" + L("السلة فاضية", "The bin is empty"), 15f, sub).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(40), 0, 0)
+            }, matchWrap())
+            return
+        }
+        for (item in items) {
+            val icon = when (item.kind) { "section" -> "🗂"; "appt" -> "📅"; "note" -> "📝"; "folder" -> "📒"; else -> "☑" }
+            val kindName = when (item.kind) {
+                "section" -> L("قسم ومهامه", "Section"); "appt" -> L("معاد", "Appointment")
+                "note" -> L("ملاحظة", "Note"); "folder" -> L("قسم ملاحظات", "Notes folder"); else -> L("مهمة", "Task")
+            }
+            val card = column().apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(cardColor(), radius = 16)
+            }
+            val top = row()
+            top.addView(label(icon, 20f).apply { setPadding(0, 0, dp(10), 0) })
+            val col = column()
+            col.addView(label(item.label, 15f, bold = true).apply { maxLines = 2 })
+            col.addView(label(kindName + " · " + L("هتتمسح بعد ${item.daysLeft()} يوم", "gone in ${item.daysLeft()} days"), 12f, sub))
+            top.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(top)
+            val actions = row().apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
+            actions.addView(label(L("امسح نهائي", "Delete forever"), 13f, red).apply {
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle(L("تمسحها نهائي؟", "Delete forever?"))
+                        .setPositiveButton(L("امسح", "Delete")) { _, _ -> Trash.remove(this@MainActivity, item.id, true); render() }
+                        .setNegativeButton(L("لأ", "No"), null).show()
+                }
+            })
+            actions.addView(label("↩  " + L("رجّع", "Restore"), 14f, Color.BLACK, bold = true).apply {
+                setPadding(dp(16), dp(8), dp(16), dp(8))
+                background = rounded(green, radius = 18)
+                setOnClickListener { restore(item) }
+            })
+            card.addView(actions, matchWrap())
+            content.addView(card, matchWrap(8))
+        }
+        content.addView(label(L("فضّي السلة", "Empty the bin"), 14f, red).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(8))
+            setOnClickListener {
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(L("تمسح كل اللي في السلة نهائي؟", "Delete everything in the bin?"))
+                    .setPositiveButton(L("امسح", "Delete")) { _, _ -> Trash.empty(this@MainActivity); render() }
+                    .setNegativeButton(L("لأ", "No"), null).show()
+            }
+        }, matchWrap())
+    }
+
+    private fun restore(item: TrashItem) {
+        val d = item.data
+        fun tasksFrom(key: String) = d.optJSONArray(key)?.let { a -> (0 until a.length()).map { Task.fromJson(a.getJSONObject(it)) } } ?: emptyList()
+        when (item.kind) {
+            "task" -> {
+                val back = tasksFrom("tasks").filter { b -> tasks.none { it.id == b.id } }
+                tasks.addAll(back); save(); back.forEach { Reminders.schedule(this, it) }
+            }
+            "section" -> {
+                val c = Category.fromJson(d.getJSONObject("cat"))
+                if (cats.none { it.id == c.id }) { cats.add(c); saveCats() }
+                val back = tasksFrom("tasks").filter { b -> tasks.none { it.id == b.id } }
+                tasks.addAll(back); save(); back.forEach { Reminders.schedule(this, it) }
+            }
+            "appt" -> {
+                val a = Appointment.fromJson(d)
+                if (appts.none { it.id == a.id }) { appts.add(a); Appointments.save(this, appts) }
+            }
+            else -> if (!restoreNotes(item)) return
+        }
+        Trash.remove(this, item.id, false)
+        Toast.makeText(this, L("رجعت ✔", "Restored ✔"), Toast.LENGTH_SHORT).show()
+        render()
+    }
+
+    /** Filled in by the notes section. */
+    private fun restoreNotes(item: TrashItem): Boolean = false
 
     // ---------------- Voice typing ----------------
 

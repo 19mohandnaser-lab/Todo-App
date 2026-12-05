@@ -83,8 +83,24 @@ object Days {
         val h = minuteOfDay / 60
         val m = minuteOfDay % 60
         val h12 = if (h % 12 == 0) 12 else h % 12
-        val ampm = if (h < 12) "ص" else "م"
+        val ampm = if (h < 12) Lang.t("ص", "AM") else Lang.t("م", "PM")
         return "%d:%02d %s".format(Locale.US, h12, m, ampm)
+    }
+
+    /** "النهارده", "بكرة", or a date like "الأحد 7 ديسمبر". */
+    fun dayLabel(day: String): String {
+        val today = today()
+        return when (day) {
+            today -> Lang.t("النهارده", "Today")
+            offset(today, 1) -> Lang.t("بكرة", "Tomorrow")
+            else -> shortDate(day, withWeekday = true)
+        }
+    }
+
+    fun shortDate(day: String, withWeekday: Boolean = false): String {
+        val loc = if (Lang.isArabic) Locale("ar", "EG") else Locale.ENGLISH
+        val pattern = if (withWeekday) "EEEE d MMMM" else "EEE d/M"
+        return SimpleDateFormat(pattern, loc).format(calendarOf(day).time)
     }
 
     fun nowMinute(): Int {

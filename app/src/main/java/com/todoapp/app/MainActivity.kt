@@ -3,6 +3,7 @@ package com.todoapp.app
 import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -22,9 +23,9 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -34,6 +35,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.util.Calendar
+import java.util.Locale
 
 class MainActivity : Activity() {
 
@@ -44,6 +47,7 @@ class MainActivity : Activity() {
     private lateinit var store: TaskStore
     private var tasks: MutableList<Task> = mutableListOf()
     private var today: String = Days.today()
+    private var viewDay: String = today   // the day shown on screen
 
     private lateinit var bgImage: ImageView
     private lateinit var content: LinearLayout
@@ -59,16 +63,22 @@ class MainActivity : Activity() {
         }
     }
 
-    private val blue = Color.parseColor("#0B57D0")
-    private val dark = Color.parseColor("#1F1F1F")
-    private val grey = Color.parseColor("#5F6368")
-    private val red = Color.parseColor("#D93025")
-    private val green = Color.parseColor("#188038")
+    // Dark, calm colors
+    private val white = Color.parseColor("#F1F3F4")
+    private val sub = Color.parseColor("#9AA0A6")
+    private val accent = Color.parseColor("#8AB4F8")
+    private val red = Color.parseColor("#F28B82")
+    private val green = Color.parseColor("#81C995")
+    private val gold = Color.parseColor("#FDD663")
+    private val starOff = Color.parseColor("#5F6368")
+
+    private fun L(ar: String, en: String) = Lang.t(ar, en)
 
     // ---------------- Lifecycle ----------------
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Lang.load(this)
         store = TaskStore(this)
         Reminders.ensureChannel(this)
         setContentView(buildScreen())
@@ -99,9 +109,9 @@ class MainActivity : Activity() {
 
     private fun checkNewDay() {
         today = Days.today()
-        val tomorrow = Days.offset(today, 1)
+        if (viewDay < today) viewDay = today
         val a = store.createRepeatsFor(today, tasks)
-        val b = store.createRepeatsFor(tomorrow, tasks)
+        val b = store.createRepeatsFor(Days.offset(today, 1), tasks)
         if (a || b) {
             save()
             Reminders.rescheduleAll(this)
@@ -120,9 +130,9 @@ class MainActivity : Activity() {
         val names = left.map { it.title }.toTypedArray()
         val picked = BooleanArray(left.size) { true }
         AlertDialog.Builder(this)
-            .setTitle("المهام دي مخلصتش قبل كده.\nتنقلها للنهارده؟")
+            .setTitle(L("المهام دي مخلصتش. تنقلها للنهارده؟", "These weren't finished. Move them to today?"))
             .setMultiChoiceItems(names, picked) { _, i, checked -> picked[i] = checked }
-            .setPositiveButton("انقل المختار") { _, _ ->
+            .setPositiveButton(L("انقل", "Move")) { _, _ ->
                 left.forEachIndexed { i, t ->
                     if (picked[i]) {
                         val copy = t.copyFor(today).apply { deadlineMin = null }
@@ -132,7 +142,7 @@ class MainActivity : Activity() {
                 }
                 save(); refresh()
             }
-            .setNegativeButton("لأ، سيبهم", null)
+            .setNegativeButton(L("لأ", "No"), null)
             .show()
     }
 
@@ -153,7 +163,8 @@ class MainActivity : Activity() {
         val tomorrow = Days.offset(today, 1)
         val alreadyTomorrow = tasks.filter { it.day == tomorrow }.map { it.seriesId }.toSet()
         val options = todays.filter { it.repeat == Repeat.NONE && it.seriesId !in alreadyTomorrow }
-        val title = if (allMarked) "خلصت مهام النهارده 👏" else "الديدلاين خلص ⌛"
+        val title = if (allMarked) L("خلصت مهام النهارده 👏", "All done for today 👏")
+                    else L("الديدلاين خلص", "Deadline is over")
         if (options.isEmpty()) {
             Toast.makeText(this, title, Toast.LENGTH_LONG).show()
             return
@@ -161,9 +172,9 @@ class MainActivity : Activity() {
         val names = options.map { it.title }.toTypedArray()
         val picked = BooleanArray(options.size)
         AlertDialog.Builder(this)
-            .setTitle("$title\nأنهي مهام تتكرر بكرة؟")
+            .setTitle("$title\n" + L("أنهي مهام تتكرر بكرة؟", "Which tasks repeat tomorrow?"))
             .setMultiChoiceItems(names, picked) { _, i, checked -> picked[i] = checked }
-            .setPositiveButton("تمام") { _, _ ->
+            .setPositiveButton(L("تمام", "OK")) { _, _ ->
                 options.forEachIndexed { i, t ->
                     if (picked[i]) {
                         val copy = t.copyFor(tomorrow).apply { deadlineMin = null }
@@ -171,17 +182,17 @@ class MainActivity : Activity() {
                         Reminders.schedule(this, copy)
                     }
                 }
-                save()
+                save(); refresh()
             }
-            .setNegativeButton("ولا حاجة", null)
+            .setNegativeButton(L("ولا حاجة", "None"), null)
             .show()
     }
 
-    // ---------------- Screen ----------------
+    // ---------------- Screen helpers ----------------
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
-    private fun text(s: String, sp: Float, color: Int = dark, bold: Boolean = false) =
+    private fun label(s: String, sp: Float, color: Int = white, bold: Boolean = false) =
         TextView(this).apply {
             text = s
             setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
@@ -189,34 +200,32 @@ class MainActivity : Activity() {
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
 
-    private fun rounded(fill: Int, stroke: Int? = null, radius: Int = 18) = GradientDrawable().apply {
+    private fun rounded(fill: Int, stroke: Int? = null, radius: Int = 14) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
         setColor(fill)
-        if (stroke != null) setStroke(dp(2), stroke)
+        if (stroke != null) setStroke(dp(1), stroke)
     }
 
-    private fun pillButton(label: String, fill: Int, textColor: Int, onTap: () -> Unit) =
-        text(label, 19f, textColor, bold = true).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(14), dp(18), dp(14))
-            background = rounded(fill, radius = 28)
-            isClickable = true
-            setOnClickListener { onTap() }
-        }
+    private fun hasBackground() = bgFile().exists()
+
+    /** Card color: a little see-through when a photo is behind. */
+    private fun cardColor() = if (hasBackground()) Color.argb(215, 28, 28, 30) else Color.parseColor("#1C1C1E")
 
     private fun matchWrap(top: Int = 0) = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
     ).apply { topMargin = dp(top) }
 
+    private fun direction() = if (Lang.isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+
     private fun buildScreen(): View {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#F1F4F9")) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         bgImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         root.addView(bgImage, FrameLayout.LayoutParams(-1, -1))
 
         content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(24), dp(16), dp(40))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(20), dp(16), dp(40))
+            layoutDirection = direction()
         }
         root.addView(ScrollView(this).apply {
             isFillViewport = true
@@ -225,138 +234,210 @@ class MainActivity : Activity() {
         return root
     }
 
+    // ---------------- Main list ----------------
+
     private fun refresh() {
         content.removeAllViews()
-        val todays = tasks.filter { it.day == today }
-            .sortedWith(
-                compareBy<Task>({ it.done == true }, { !it.important }, { it.reminderMin ?: 9999 }, { it.createdAt })
-            )
+        val dayTasks = tasks.filter { it.day == viewDay }
+            .sortedWith(compareBy<Task>({ it.done == true }, { !it.important }, { it.reminderMin ?: 9999 }, { it.createdAt }))
 
-        // Header card: title, deadline, progress
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            background = rounded(Color.argb(235, 255, 255, 255))
-        }
+        // Title row: day name + ⋮ menu
         val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(text("مهام النهارده", 28f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(text("🖼", 26f).apply {
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            contentDescription = "تغيير الخلفية"
-            setOnClickListener { backgroundMenu() }
+        top.addView(label(Days.dayLabel(viewDay), 24f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("⋮", 26f, white, bold = true).apply {
+            setPadding(dp(14), dp(2), dp(6), dp(2))
+            contentDescription = L("القايمة", "Menu")
+            setOnClickListener { mainMenu() }
         })
-        header.addView(top)
+        content.addView(top)
 
-        val dl = store.dayDeadline(today)
-        val dlText = if (dl == null) "⏳ لسه محددتش الديدلاين (دوس هنا)" else "⏳ الديدلاين: ${Days.timeLabel(dl)}  ✎"
-        header.addView(text(dlText, 19f, if (dl == null) blue else dark).apply {
-            setPadding(0, dp(8), 0, dp(8))
+        if (viewDay != today) {
+            content.addView(label(L("← رجوع للنهارده", "← Back to today"), 14f, accent).apply {
+                setPadding(0, dp(4), 0, dp(4))
+                setOnClickListener { viewDay = today; refresh() }
+            })
+        }
+
+        // Deadline
+        val dl = store.dayDeadline(viewDay)
+        val dlText = if (dl == null) L("حدد الديدلاين", "Set deadline")
+                     else L("الديدلاين ", "Deadline ") + Days.timeLabel(dl)
+        content.addView(label(dlText, 14f, if (dl == null) accent else sub).apply {
+            setPadding(0, dp(6), 0, dp(6))
             setOnClickListener { askDayDeadline() }
         })
 
-        val doneCount = todays.count { it.done == true }
-        header.addView(text("خلصت $doneCount من ${todays.size}", 18f, grey))
-        header.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = maxOf(todays.size, 1)
-            progress = doneCount
-            scaleY = 2.2f
-        }, matchWrap(8))
-        content.addView(header, matchWrap())
-
-        content.addView(pillButton("+ مهمة جديدة", blue, Color.WHITE) { openTaskDialog(null) }, matchWrap(16))
-
-        if (todays.isEmpty()) {
-            content.addView(text("مفيش مهام لسه.\nدوس \"مهمة جديدة\" عشان تبدأ.", 20f, grey).apply {
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(28), dp(12), dp(28))
-                background = rounded(Color.argb(210, 255, 255, 255))
-            }, matchWrap(16))
+        // Progress
+        if (dayTasks.isNotEmpty()) {
+            val doneCount = dayTasks.count { it.done == true }
+            val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            bar.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = dayTasks.size
+                progress = doneCount
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            bar.addView(label("$doneCount/${dayTasks.size}", 13f, sub).apply { setPadding(dp(10), 0, dp(10), 0) })
+            content.addView(bar, matchWrap(2))
         }
-        todays.forEach { content.addView(taskRow(it), matchWrap(12)) }
+
+        // Upcoming planned days (only on today's screen)
+        if (viewDay == today) {
+            val upcoming = tasks.map { it.day }.filter { it > today }.distinct().sorted().take(6)
+            if (upcoming.isNotEmpty()) {
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutDirection = direction()
+                }
+                row.addView(label(L("جاي: ", "Next: "), 13f, sub))
+                upcoming.forEach { d ->
+                    row.addView(label(Days.shortDate(d), 13f, accent).apply {
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        background = rounded(cardColor(), radius = 20)
+                        setOnClickListener { viewDay = d; refresh() }
+                    }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+                }
+                content.addView(HorizontalScrollView(this).apply {
+                    isHorizontalScrollBarEnabled = false
+                    addView(row)
+                }, matchWrap(8))
+            }
+        }
+
+        // Add button
+        content.addView(label(L("+  مهمة جديدة", "+  New task"), 16f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { openTaskDialog(null) }
+        }, matchWrap(14))
+
+        if (dayTasks.isEmpty()) {
+            content.addView(label(L("مفيش مهام", "No tasks"), 15f, sub).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(30), 0, 0)
+            }, matchWrap())
+        }
+        dayTasks.forEach { content.addView(taskRow(it), matchWrap(8)) }
     }
 
     private fun taskRow(t: Task): View {
         val late = store.isLate(t)
-        val fill = when {
-            late -> Color.argb(245, 255, 228, 225)
-            t.done == true -> Color.argb(235, 230, 244, 234)
-            else -> Color.argb(240, 255, 255, 255)
-        }
-        val row = LinearLayout(this).apply {
+        val outer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+
+        // Star outside the card: grey when off, lights up when tapped.
+        outer.addView(label("★", 22f, if (t.important) gold else starOff).apply {
+            gravity = Gravity.CENTER
+            contentDescription = L("مهمة", "Important")
+            setOnClickListener { t.important = !t.important; save(); refresh() }
+        }, LinearLayout.LayoutParams(dp(36), dp(44)))
+
+        val card = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(12), dp(10), dp(12))
-            background = rounded(fill, if (late) red else null)
-        }
-
-        row.addView(text(if (t.important) "⭐" else "☆", 26f, if (t.important) Color.parseColor("#F9AB00") else grey).apply {
-            setPadding(dp(6), 0, dp(6), 0)
-            contentDescription = "مهمة مهمة"
-            setOnClickListener { t.important = !t.important; save(); refresh() }
-        })
-
-        val middle = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), 0, dp(6), 0)
+            setPadding(dp(14), dp(10), dp(10), dp(10))
+            background = rounded(
+                if (late) Color.argb(230, 60, 30, 30) else cardColor(),
+                if (late) red else null
+            )
             setOnClickListener { openTaskDialog(t) }
         }
-        middle.addView(text(t.title, 21f, if (late) red else dark, bold = true).apply {
+
+        val middle = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val titleColor = when {
+            late -> red
+            t.done == true -> sub
+            else -> white
+        }
+        middle.addView(label(t.title, 16f, titleColor).apply {
             if (t.done == true) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         val info = mutableListOf<String>()
-        t.reminderMin?.let { info.add("⏰ ${Days.timeLabel(it)}") }
-        t.deadlineMin?.let { info.add("⏳ ديدلاين خاص ${Days.timeLabel(it)}") }
+        t.reminderMin?.let { info.add("⏰ " + Days.timeLabel(it)) }
+        t.deadlineMin?.let { info.add(L("ديدلاين ", "Due ") + Days.timeLabel(it)) }
         when (t.repeat) {
-            Repeat.DAILY -> info.add("🔁 كل يوم")
-            Repeat.WEEKLY -> info.add("🔁 كل أسبوع")
+            Repeat.DAILY -> info.add(L("كل يوم", "Daily"))
+            Repeat.WEEKLY -> info.add(L("كل أسبوع", "Weekly"))
             Repeat.NONE -> {}
         }
-        if (late) info.add("فات معادها")
-        if (t.done == false && !late) info.add("✘ مخلصتش")
-        if (info.isNotEmpty()) middle.addView(text(info.joinToString("  ·  "), 15f, if (late) red else grey))
-        row.addView(middle, LinearLayout.LayoutParams(0, -2, 1f))
+        if (late) info.add(L("فات معادها", "Overdue"))
+        if (info.isNotEmpty()) middle.addView(label(info.joinToString(" · "), 12f, if (late) red else sub))
+        card.addView(middle, LinearLayout.LayoutParams(0, -2, 1f))
 
         fun mark(value: Boolean) {
             t.done = if (t.done == value) null else value // tap again to undo
             if (t.done == null) Reminders.schedule(this, t) else Reminders.cancel(this, t)
             save(); refresh(); maybeAskEndOfDay()
         }
-        row.addView(markButton("✔", t.done == true, green) { mark(true) })
-        row.addView(markButton("✘", t.done == false, red) { mark(false) })
-        row.addView(text("🗑", 22f).apply {
-            setPadding(dp(8), dp(8), dp(4), dp(8))
-            contentDescription = "حذف"
-            setOnClickListener { confirmDelete(t) }
-        })
-        return row
+        card.addView(markButton("✓", t.done == true, green) { mark(true) })
+        card.addView(markButton("✕", t.done == false, red) { mark(false) })
+
+        outer.addView(card, LinearLayout.LayoutParams(0, -2, 1f))
+        return outer
     }
 
     private fun markButton(symbol: String, active: Boolean, color: Int, onTap: () -> Unit) =
-        text(symbol, 22f, if (active) Color.WHITE else color, bold = true).apply {
+        label(symbol, 16f, if (active) Color.BLACK else color, bold = true).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(if (active) color else Color.TRANSPARENT)
-                setStroke(dp(2), color)
+                setStroke(dp(1), color)
             }
             setOnClickListener { onTap() }
-            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginStart = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(8) }
         }
+
+    // ---------------- ⋮ menu ----------------
+
+    private fun mainMenu() {
+        val items = arrayOf(
+            L("خطط ليوم تاني", "Plan another day"),
+            L("الخلفية", "Background"),
+            L("اللغة", "Language")
+        )
+        AlertDialog.Builder(this).setItems(items) { _, which ->
+            when (which) {
+                0 -> pickDay()
+                1 -> backgroundMenu()
+                2 -> languageMenu()
+            }
+        }.show()
+    }
+
+    private fun pickDay() {
+        val cal = Days.calendarOf(viewDay)
+        val dialog = DatePickerDialog(this, { _, y, m, d ->
+            viewDay = "%04d-%02d-%02d".format(Locale.US, y, m + 1, d)
+            refresh()
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+        dialog.datePicker.minDate = Days.calendarOf(today).timeInMillis
+        dialog.show()
+    }
+
+    private fun languageMenu() {
+        AlertDialog.Builder(this).setItems(arrayOf("العربية", "English")) { _, which ->
+            val arabic = which == 0
+            if (arabic != Lang.isArabic) {
+                Lang.set(this, arabic)
+                recreate()
+            }
+        }.show()
+    }
 
     // ---------------- Deadline ----------------
 
     private fun pickTime(title: String, initial: Int?, onPicked: (Int) -> Unit) {
         val start = initial ?: (Days.nowMinute() + 60).coerceAtMost(23 * 60 + 59)
-        TimePickerDialog(this, { _, h, m -> onPicked(h * 60 + m) }, start / 60, start % 60, false).apply {
-            setTitle(title)
-            show()
-        }
+        val dialog = TimePickerDialog(this, { _, h, m -> onPicked(h * 60 + m) }, start / 60, start % 60, false)
+        dialog.setTitle(title)
+        dialog.show()
     }
 
     private fun askDayDeadline() {
-        pickTime("معاد الديدلاين لكل مهام النهارده", store.dayDeadline(today)) { min ->
-            store.setDayDeadline(today, min)
-            Reminders.scheduleDeadlineWarning(this, today, min)
+        val day = viewDay
+        pickTime(L("ديدلاين كل المهام", "Deadline for all tasks"), store.dayDeadline(day)) { min ->
+            store.setDayDeadline(day, min)
+            if (day == today) Reminders.scheduleDeadlineWarning(this, day, min)
             refresh()
         }
     }
@@ -369,59 +450,69 @@ class MainActivity : Activity() {
 
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(8), dp(20), dp(4))
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(8), dp(22), dp(4))
+            layoutDirection = direction()
         }
 
         val inputRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val input = EditText(this).apply {
-            hint = "اكتب المهمة..."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            hint = L("اكتب المهمة", "Task")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setText(existing?.title ?: "")
         }
         inputRow.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
-        inputRow.addView(text("🎤", 26f).apply {
+        inputRow.addView(label("🎤", 20f).apply {
             setPadding(dp(10), dp(6), dp(4), dp(6))
-            contentDescription = "اكتب بصوتك"
+            contentDescription = L("اكتب بصوتك", "Voice typing")
             setOnClickListener { listenInto(input) }
         })
         box.addView(inputRow)
 
-        val reminderBtn = text("", 18f, blue).apply { setPadding(0, dp(16), 0, dp(8)) }
+        val reminderBtn = label("", 15f, accent).apply { setPadding(0, dp(14), 0, dp(8)) }
         fun showReminder() {
-            reminderBtn.text = if (reminder == null) "⏰ من غير وقت (دوس عشان تحدد)" else "⏰ فكّرني الساعة ${Days.timeLabel(reminder!!)}"
+            val r = reminder
+            reminderBtn.text = if (r == null) L("⏰ من غير وقت", "⏰ No time")
+                               else L("⏰ فكّرني ", "⏰ Remind at ") + Days.timeLabel(r)
         }
         showReminder()
         reminderBtn.setOnClickListener {
-            AlertDialog.Builder(this).setItems(arrayOf("حدد وقت للتذكير", "من غير وقت")) { _, which ->
-                if (which == 0) pickTime("وقت التذكير", reminder) { reminder = it; showReminder() }
+            AlertDialog.Builder(this).setItems(arrayOf(L("حدد وقت", "Pick a time"), L("من غير وقت", "No time"))) { _, which ->
+                if (which == 0) pickTime(L("وقت التذكير", "Reminder time"), reminder) { reminder = it; showReminder() }
                 else { reminder = null; showReminder() }
             }.show()
         }
         box.addView(reminderBtn)
 
-        val deadlineBtn = text("", 18f, blue).apply { setPadding(0, dp(8), 0, dp(8)) }
+        val deadlineBtn = label("", 15f, accent).apply { setPadding(0, dp(8), 0, dp(8)) }
         fun showDeadline() {
-            deadlineBtn.text = if (ownDeadline == null) "⏳ الديدلاين: زي باقي المهام" else "⏳ ديدلاين خاص: ${Days.timeLabel(ownDeadline!!)}"
+            val d = ownDeadline
+            deadlineBtn.text = if (d == null) L("⏳ الديدلاين زي الباقي", "⏳ Same deadline as others")
+                               else L("⏳ ديدلاين خاص ", "⏳ Own deadline ") + Days.timeLabel(d)
         }
         showDeadline()
         deadlineBtn.setOnClickListener {
-            AlertDialog.Builder(this).setItems(arrayOf("ديدلاين خاص بالمهمة دي", "زي باقي المهام")) { _, which ->
-                if (which == 0) pickTime("ديدلاين المهمة دي", ownDeadline) { ownDeadline = it; showDeadline() }
+            AlertDialog.Builder(this).setItems(
+                arrayOf(L("ديدلاين خاص بيها", "Own deadline"), L("زي الباقي", "Same as others"))
+            ) { _, which ->
+                if (which == 0) pickTime(L("ديدلاين المهمة دي", "Deadline for this task"), ownDeadline) { ownDeadline = it; showDeadline() }
                 else { ownDeadline = null; showDeadline() }
             }.show()
         }
         box.addView(deadlineBtn)
 
-        box.addView(text("🔁 تتكرر؟", 18f, dark, bold = true).apply { setPadding(0, dp(12), 0, 0) })
+        box.addView(label(L("تتكرر", "Repeat"), 14f, sub).apply { setPadding(0, dp(10), 0, 0) })
         val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val labels = listOf(Repeat.NONE to "لأ", Repeat.DAILY to "كل يوم", Repeat.WEEKLY to "كل أسبوع")
+        val choices = listOf(
+            Repeat.NONE to L("لأ", "No"),
+            Repeat.DAILY to L("كل يوم", "Daily"),
+            Repeat.WEEKLY to L("كل أسبوع", "Weekly")
+        )
         val radioIds = mutableMapOf<Int, Repeat>()
-        labels.forEach { (rep, label) ->
+        choices.forEach { (rep, choiceText) ->
             val rb = RadioButton(this).apply {
-                text = label
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+                text = choiceText
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 id = View.generateViewId()
             }
             radioIds[rb.id] = rep
@@ -430,38 +521,38 @@ class MainActivity : Activity() {
         }
         box.addView(group)
 
-        val star = CheckBox(this).apply {
-            text = "⭐ مهمة مهمة"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            isChecked = existing?.important ?: false
-        }
-        box.addView(star, matchWrap(8))
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(if (existing == null) "مهمة جديدة" else "تعديل المهمة")
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) L("مهمة جديدة", "New task") else L("تعديل", "Edit"))
             .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("حفظ", null)
-            .setNegativeButton("إلغاء", null)
-            .create()
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
+        if (existing != null) builder.setNeutralButton(L("حذف", "Delete"), null)
+        val dialog = builder.create()
 
         dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.let { del ->
+                del.setTextColor(red)
+                del.setOnClickListener {
+                    dialog.dismiss()
+                    if (existing != null) confirmDelete(existing)
+                }
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val title = input.text.toString().trim()
                 if (title.isEmpty()) {
-                    input.error = "اكتب المهمة الأول"
+                    input.error = L("اكتب المهمة الأول", "Type the task first")
                     return@setOnClickListener
                 }
-                val repeat = radioIds[group.checkedRadioButtonId] ?: Repeat.NONE
-                val t = existing ?: Task(title = title, day = today).also { tasks.add(it) }
+                val t = existing ?: Task(title = title, day = viewDay).also { tasks.add(it) }
                 t.title = title
                 t.reminderMin = reminder
                 t.deadlineMin = ownDeadline
-                t.repeat = repeat
-                t.important = star.isChecked
+                t.repeat = radioIds[group.checkedRadioButtonId] ?: Repeat.NONE
                 save()
                 Reminders.schedule(this, t)
-                if (reminder != null && Days.millis(t.day, reminder!!) <= System.currentTimeMillis()) {
-                    Toast.makeText(this, "وقت التذكير ده عدّى خلاص", Toast.LENGTH_LONG).show()
+                val r = reminder
+                if (r != null && Days.millis(t.day, r) <= System.currentTimeMillis()) {
+                    Toast.makeText(this, L("وقت التذكير ده عدّى", "That reminder time has passed"), Toast.LENGTH_LONG).show()
                 }
                 dialog.dismiss()
                 refresh()
@@ -473,10 +564,10 @@ class MainActivity : Activity() {
 
     private fun askAddAnother() {
         AlertDialog.Builder(this)
-            .setTitle("تضيف مهمة تانية؟")
-            .setPositiveButton("أيوه") { _, _ -> openTaskDialog(null) }
-            .setNegativeButton("لأ، خلصت") { _, _ ->
-                if (store.dayDeadline(today) == null) askDayDeadline()
+            .setTitle(L("تضيف مهمة تانية؟", "Add another task?"))
+            .setPositiveButton(L("أيوه", "Yes")) { _, _ -> openTaskDialog(null) }
+            .setNegativeButton(L("لأ، خلصت", "No, done")) { _, _ ->
+                if (store.dayDeadline(viewDay) == null) askDayDeadline()
             }
             .show()
     }
@@ -484,14 +575,18 @@ class MainActivity : Activity() {
     private fun confirmDelete(t: Task) {
         if (t.repeat == Repeat.NONE) {
             AlertDialog.Builder(this)
-                .setTitle("تمسح \"${t.title}\"؟")
-                .setPositiveButton("امسح") { _, _ -> deleteTasks(listOf(t)) }
-                .setNegativeButton("لأ", null)
+                .setTitle(L("تمسح \"${t.title}\"؟", "Delete \"${t.title}\"?"))
+                .setPositiveButton(L("امسح", "Delete")) { _, _ -> deleteTasks(listOf(t)) }
+                .setNegativeButton(L("لأ", "No"), null)
                 .show()
         } else {
             AlertDialog.Builder(this)
-                .setTitle("\"${t.title}\" بتتكرر")
-                .setItems(arrayOf("امسحها النهارده بس", "امسحها ووقّف تكرارها", "إلغاء")) { _, which ->
+                .setTitle("\"${t.title}\"")
+                .setItems(arrayOf(
+                    L("امسحها اليوم ده بس", "Delete this day only"),
+                    L("امسحها ووقّف تكرارها", "Delete and stop repeating"),
+                    L("إلغاء", "Cancel")
+                )) { _, which ->
                     when (which) {
                         0 -> deleteTasks(listOf(t))
                         1 -> {
@@ -517,14 +612,13 @@ class MainActivity : Activity() {
         voiceTarget = target
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "قول المهمة")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (Lang.isArabic) "ar-EG" else "en-US")
         }
         try {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, reqVoice)
         } catch (e: ActivityNotFoundException) {
-            Toast.makeText(this, "الموبايل محتاج تطبيق Google عشان الكتابة بالصوت", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, L("محتاج تطبيق Google للكتابة بالصوت", "Google app is needed for voice typing"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -534,8 +628,7 @@ class MainActivity : Activity() {
 
     private fun backgroundMenu() {
         AlertDialog.Builder(this)
-            .setTitle("خلفية التطبيق")
-            .setItems(arrayOf("اختار صورة من الموبايل", "رجّع الخلفية العادية")) { _, which ->
+            .setItems(arrayOf(L("اختار صورة", "Choose a photo"), L("رجّع الخلفية السودا", "Back to black"))) { _, which ->
                 if (which == 0) {
                     val pick = Intent(Intent.ACTION_GET_CONTENT).apply {
                         type = "image/*"
@@ -543,13 +636,14 @@ class MainActivity : Activity() {
                     }
                     try {
                         @Suppress("DEPRECATION")
-                        startActivityForResult(Intent.createChooser(pick, "اختار صورة"), reqImage)
+                        startActivityForResult(Intent.createChooser(pick, null), reqImage)
                     } catch (e: ActivityNotFoundException) {
-                        Toast.makeText(this, "مش لاقي معرض صور", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, L("مش لاقي معرض صور", "No gallery found"), Toast.LENGTH_LONG).show()
                     }
                 } else {
                     bgFile().delete()
                     loadBackground()
+                    refresh()
                 }
             }.show()
     }
@@ -563,8 +657,7 @@ class MainActivity : Activity() {
         val target = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= target) sample *= 2
-        val bmp = BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample })
-        bgImage.setImageBitmap(bmp)
+        bgImage.setImageBitmap(BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = sample }))
     }
 
     @Deprecated("Deprecated in Java")
@@ -588,8 +681,9 @@ class MainActivity : Activity() {
                         bgFile().outputStream().use { out -> input.copyTo(out) }
                     }
                     loadBackground()
+                    refresh()
                 } catch (e: Exception) {
-                    Toast.makeText(this, "مقدرتش أفتح الصورة دي", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, L("مقدرتش أفتح الصورة دي", "Couldn't open that photo"), Toast.LENGTH_LONG).show()
                 }
             }
         }

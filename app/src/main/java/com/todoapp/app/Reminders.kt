@@ -27,7 +27,7 @@ object Reminders {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "تذكير المهام", NotificationManager.IMPORTANCE_HIGH)
+                    NotificationChannel(CHANNEL, Lang.t("تذكير المهام", "Task reminders"), NotificationManager.IMPORTANCE_HIGH)
                 )
             }
         }
@@ -111,7 +111,7 @@ object Reminders {
             val snooze = taskIntent(ctx, ACTION_SNOOZE, snoozeId, text, snoozeId.hashCode() + 2)
             @Suppress("DEPRECATION")
             b.addAction(Notification.Action.Builder(
-                android.R.drawable.ic_lock_idle_alarm, "فكّرني كمان $SNOOZE_MINUTES دقايق", snooze
+                android.R.drawable.ic_lock_idle_alarm, Lang.t("فكّرني كمان $SNOOZE_MINUTES دقايق", "Remind me in $SNOOZE_MINUTES min"), snooze
             ).build())
         }
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -121,6 +121,7 @@ object Reminders {
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        Lang.load(ctx)
         when (intent.action) {
             Reminders.ACTION_REMIND -> {
                 val id = intent.getStringExtra(Reminders.EXTRA_ID) ?: return
@@ -128,7 +129,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 // Skip if the task was marked or deleted in the meantime.
                 val task = TaskStore(ctx).load().firstOrNull { it.id == id } ?: return
                 if (task.done != null) return
-                Reminders.notify(ctx, id.hashCode(), "⏰ تذكير", title, snoozeId = id)
+                Reminders.notify(ctx, id.hashCode(), Lang.t("⏰ تذكير", "⏰ Reminder"), title, snoozeId = id)
             }
             Reminders.ACTION_SNOOZE -> {
                 val id = intent.getStringExtra(Reminders.EXTRA_ID) ?: return
@@ -143,8 +144,11 @@ class ReminderReceiver : BroadcastReceiver() {
                 val left = store.load().count { it.day == today && it.done != true && it.deadlineMin == null }
                 if (left > 0) {
                     Reminders.notify(
-                        ctx, 770002, "⌛ الديدلاين قرّب",
-                        "فاضل ${Reminders.WARN_BEFORE_MINUTES} دقيقة، ولسه عندك $left مهام"
+                        ctx, 770002, Lang.t("⌛ الديدلاين قرّب", "⌛ Deadline is close"),
+                        Lang.t(
+                            "فاضل ${Reminders.WARN_BEFORE_MINUTES} دقيقة، ولسه عندك $left مهام",
+                            "${Reminders.WARN_BEFORE_MINUTES} minutes left and $left tasks still open"
+                        )
                     )
                 }
             }
@@ -154,6 +158,7 @@ class ReminderReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        Lang.load(ctx)
         Reminders.rescheduleAll(ctx)
     }
 }

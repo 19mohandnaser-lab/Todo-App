@@ -93,7 +93,9 @@ class AdhanService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Lang.load(this)
         if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-        startAsForeground()
+        val say = intent?.getStringExtra("say")
+        startAsForeground(if (say != null) "🔊 " + Lang.t("ذكّرني", "Reminder") else "🕌 " + Lang.t("الأذان شغال", "Adhan playing"))
+        if (say != null) { speak(say); return START_NOT_STICKY }
 
         val path = intent?.getStringExtra("path")
         val preview = intent?.getBooleanExtra("preview", false) ?: false
@@ -127,6 +129,33 @@ class AdhanService : Service() {
         return START_NOT_STICKY
     }
 
+    private var tts: android.speech.tts.TextToSpeech? = null
+
+    /** Reads a reminder out loud with the phone's voice. */
+    private fun speak(text: String) {
+        handler.removeCallbacksAndMessages(null)
+        tts?.shutdown()
+        handler.postDelayed({ stopSelf() }, 90_000)
+        var engine: android.speech.tts.TextToSpeech? = null
+        engine = android.speech.tts.TextToSpeech(applicationContext) { status ->
+            val e = engine
+            if (status != android.speech.tts.TextToSpeech.SUCCESS || e == null) { stopSelf(); return@TextToSpeech }
+            val arabic = text.any { it in '\u0600'..'\u06FF' }
+            e.setLanguage(if (arabic) java.util.Locale("ar") else java.util.Locale.ENGLISH)
+            e.setSpeechRate(0.85f)
+            e.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            e.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { handler.post { stopSelf() } }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) { handler.post { stopSelf() } }
+            })
+            e.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "memo")
+        }
+        tts = engine
+    }
+
     private fun fadeOutAndStop() {
         var v = 1f
         val step = object : Runnable {
@@ -141,7 +170,7 @@ class AdhanService : Service() {
     }
 
     @Suppress("DEPRECATION")
-    private fun startAsForeground() {
+    private fun startAsForeground(title: String) {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             val ch = NotificationChannel(CHANNEL, Lang.t("تشغيل الأذان", "Adhan playing"), NotificationManager.IMPORTANCE_LOW)
@@ -154,7 +183,7 @@ class AdhanService : Service() {
         )
         val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL) else Notification.Builder(this)
         val n = b.setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
-            .setContentTitle("🕌 " + Lang.t("الأذان شغال", "Adhan playing"))
+            .setContentTitle(title)
             .setContentText(Lang.t("دوس إيقاف لو عايز توقفه", "Tap stop to end it"))
             .setContentIntent(stop)
             .addAction(Notification.Action.Builder(android.R.drawable.ic_media_pause, Lang.t("إيقاف", "Stop"), stop).build())
@@ -166,6 +195,7 @@ class AdhanService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try { tts?.stop(); tts?.shutdown() } catch (e: Exception) { }
         try { player?.stop() } catch (e: Exception) { }
         player?.release()
         player = null

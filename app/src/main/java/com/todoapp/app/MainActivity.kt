@@ -57,6 +57,8 @@ class MainActivity : Activity() {
     private val EDIT = "edit" // one setting of a task, arg = "taskId|field"
     private val SETUP = "setup" // making sure notifications arrive with the app closed
     private val TRASH = "trash"
+    private val MEMOS = "memos"
+    private val MEMO = "memo" // edit one, arg = id or "new"
 
     private val stack = ArrayList<Screen>()
     private val screen get() = stack.last()
@@ -95,7 +97,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
-            if (screen.kind != TASK && screen.kind != EDIT) {
+            if (screen.kind != TASK && screen.kind != EDIT && screen.kind != MEMO) {
                 checkNewDay()
                 render()
                 maybeAskEndOfDay()
@@ -468,9 +470,10 @@ class MainActivity : Activity() {
 
     private fun renderNav() {
         nav.removeAllViews()
-        val selected = when (screen.kind) { STATS -> STATS; SETTINGS -> SETTINGS; else -> HOME }
+        val selected = when (screen.kind) { STATS -> STATS; SETTINGS, SETUP, TRASH -> SETTINGS; MEMOS, MEMO -> MEMOS; else -> HOME }
         val items = listOf(
             Triple(HOME, "▦", L("الرئيسية", "Home")),
+            Triple(MEMOS, "🤍", L("ذكّرني", "Remind")),
             Triple(STATS, "▮▮", L("الإحصائيات", "Stats")),
             Triple(SETTINGS, "⚙", L("الإعدادات", "Settings"))
         )
@@ -552,6 +555,8 @@ class MainActivity : Activity() {
             EDIT -> renderEditor(screen.arg ?: "")
             SETUP -> renderSetup()
             TRASH -> renderTrash()
+            MEMOS -> renderMemos()
+            MEMO -> renderMemoEditor(screen.arg ?: "new")
             STATS -> renderStats()
             SETTINGS -> renderSettings()
         }
@@ -2021,6 +2026,177 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---------------- ذكّرني ----------------
+
+    private var memoDraft: Memo? = null
+    private var memoText: EditText? = null
+
+    private fun renderMemos() {
+        header(L("ذكّرني", "Remind me"))
+        content.addView(label(L("ذكر أو معلومة توصلك في معاد بتحدده، كل يوم أو مرة واحدة، ولو حابب تتقري بصوت. بتوصل حتى والتطبيق مقفول.",
+            "A dhikr or a fact at a time you choose, daily or once, optionally read aloud. Works with the app closed."), 13f, sub).apply {
+            setPadding(0, dp(6), 0, dp(4))
+        })
+        val pink = Color.parseColor("#FF8BCB")
+        content.addView(label("+  " + L("تذكرة جديدة", "New reminder"), 15f, pink).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { memoDraft = null; go(Screen(MEMO, "new")) }
+        }, matchWrap(12))
+
+        val list = Memos.load(this).sortedWith(compareBy<Memo>({ !it.on }, { it.minute }))
+        if (list.isEmpty()) {
+            content.addView(label("🤍\n" + L("مفيش تذكرات لسه", "No reminders yet"), 15f, sub).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(36), 0, 0)
+            }, matchWrap())
+        }
+        for (m in list) {
+            val card = row().apply {
+                setPadding(dp(14), dp(12), dp(10), dp(12))
+                background = rounded(cardColor(), radius = 16)
+                alpha = if (m.on) 1f else 0.5f
+                setOnClickListener { memoDraft = null; go(Screen(MEMO, m.id)) }
+            }
+            val col = column()
+            col.addView(label(m.text, 15f).apply { maxLines = 3 })
+            val info = Days.timeLabel(m.minute) + " · " + (if (m.daily) L("كل يوم", "Daily") else (m.day?.let { Days.dayLabel(it) } ?: "")) +
+                (if (m.voice) " · 🔊" else "")
+            col.addView(label(info, 12f, pink).apply { setPadding(0, dp(4), 0, 0) })
+            card.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(label(if (m.on) "●" else "○", 22f, if (m.on) green else sub).apply {
+                setPadding(dp(12), dp(4), dp(6), dp(4))
+                contentDescription = L("شغّال/مقفول", "On/off")
+                setOnClickListener {
+                    val all = Memos.load(this@MainActivity)
+                    all.firstOrNull { it.id == m.id }?.let { x ->
+                        x.on = !x.on
+                        if (x.on && !x.daily && (x.nextAt() == null)) x.day = Days.today().let { d -> if (Days.millis(d, x.minute) > System.currentTimeMillis()) d else Days.offset(d, 1) }
+                    }
+                    Memos.save(this@MainActivity, all); render()
+                }
+            })
+            content.addView(card, matchWrap(8))
+        }
+    }
+
+    private fun renderMemoEditor(id: String) {
+        val pink = Color.parseColor("#FF8BCB")
+        val existing = Memos.load(this).firstOrNull { it.id == id }
+        if (memoDraft == null) {
+            memoDraft = existing?.let { Memo.fromJson(it.toJson()) }
+                ?: Memo(text = "", minute = ((Days.nowMinute() / 60 + 1) * 60).coerceAtMost(23 * 60), daily = true)
+        }
+        val m = memoDraft!!
+        memoText?.text?.toString()?.let { m.text = it }
+
+        header(if (existing == null) L("تذكرة جديدة", "New reminder") else L("تعديل التذكرة", "Edit reminder"), showBack = true)
+
+        sectionTitle(L("تفكّرني بإيه؟", "Remind me of"))
+        val textRow = row().apply { gravity = Gravity.TOP }
+        val input = EditText(this).apply {
+            setText(m.text)
+            hint = L("ذكر، آية، معلومة، أي حاجة...", "A dhikr, a fact, anything...")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(white); setHintTextColor(sub)
+            minLines = 2
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(cardColor())
+        }
+        memoText = input
+        textRow.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+        textRow.addView(label("🎤", 20f).apply {
+            setPadding(dp(10), dp(10), dp(4), dp(6))
+            setOnClickListener { listenInto(input) }
+        })
+        content.addView(textRow, matchWrap())
+
+        // Quick picks
+        val picks = listOf("سبحان الله وبحمده، سبحان الله العظيم", "اللهم صلِّ وسلم على نبينا محمد", "أستغفر الله وأتوب إليه",
+            "لا حول ولا قوة إلا بالله", "اشرب مية 💧")
+        val chips = row()
+        picks.forEach { p ->
+            chips.addView(label(p, 12f, pink).apply {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = rounded(Color.TRANSPARENT, withAlpha(pink, 0.5f), radius = 16)
+                setOnClickListener { input.setText(p); input.setSelection(p.length) }
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        }
+        content.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, matchWrap(8))
+
+        sectionTitle(L("الساعة كام؟", "What time?"))
+        content.addView(timePickerView(m.minute) { m.minute = it }, matchWrap())
+
+        sectionTitle(L("تتكرر؟", "Repeat?"))
+        content.addView(choiceCard("🔁", L("كل يوم", "Every day"), null, m.daily, pink) {
+            m.text = input.text.toString(); m.daily = true; render()
+        }, matchWrap(6))
+        content.addView(choiceCard("1️⃣", L("مرة واحدة", "Once"), if (!m.daily) Days.dayLabel(m.day ?: today) else null, !m.daily, pink) {
+            m.text = input.text.toString()
+            if (m.daily) { m.daily = false; if (m.day == null) m.day = today; render() }
+            else {
+                val cal = Days.calendarOf(m.day ?: today)
+                val dlg = DatePickerDialog(this, { _, y, mo, d ->
+                    m.day = "%04d-%02d-%02d".format(Locale.US, y, mo + 1, d); render()
+                }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
+                dlg.datePicker.minDate = Days.calendarOf(today).timeInMillis
+                dlg.show()
+            }
+        }, matchWrap(6))
+
+        sectionTitle(L("الصوت", "Voice"))
+        content.addView(choiceCard("🔔", L("إشعار مكتوب بس", "Text notification only"), null, !m.voice, pink) {
+            m.text = input.text.toString(); m.voice = false; render()
+        }, matchWrap(6))
+        content.addView(choiceCard("🔊", L("وكمان تتقري بصوت", "Also read it out loud"), L("بصوت الموبايل، حتى والتطبيق مقفول", "Phone voice, even with the app closed"), m.voice, pink) {
+            m.text = input.text.toString(); m.voice = true; render()
+        }, matchWrap(6))
+        if (m.voice) {
+            content.addView(label("▶  " + L("اسمعها", "Listen"), 14f, pink).apply {
+                setPadding(dp(4), dp(8), dp(4), dp(4))
+                setOnClickListener { val t = input.text.toString().trim(); if (t.isNotEmpty()) Memos.speak(this@MainActivity, t) }
+            })
+        }
+
+        content.addView(label("✔  " + L("حفظ", "Save"), 17f, Color.BLACK, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(15), dp(12), dp(15))
+            background = rounded(pink, radius = 28)
+            setOnClickListener {
+                val text = input.text.toString().trim()
+                if (text.isEmpty()) { input.error = L("اكتب التذكرة الأول", "Write the reminder first"); return@setOnClickListener }
+                m.text = text
+                m.on = true
+                if (!m.daily && m.nextAt() == null) {
+                    Toast.makeText(this@MainActivity, L("الوقت ده عدّى، اختار وقت أو يوم تاني", "That time has passed"), Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+                val all = Memos.load(this@MainActivity)
+                val i = all.indexOfFirst { it.id == m.id }
+                if (i >= 0) all[i] = m else all.add(m)
+                Memos.save(this@MainActivity, all)
+                memoDraft = null; memoText = null
+                Toast.makeText(this@MainActivity, L("اتحفظت ✔", "Saved ✔"), Toast.LENGTH_SHORT).show()
+                back()
+            }
+        }, matchWrap(22))
+        if (existing != null) {
+            content.addView(label(L("امسح التذكرة", "Delete reminder"), 14f, red).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(6))
+                setOnClickListener {
+                    Trash.add(this@MainActivity, TrashItem(kind = "memo", label = existing.text, data = existing.toJson()))
+                    Reminders.cancelMemo(this@MainActivity, existing.id)
+                    Memos.save(this@MainActivity, Memos.load(this@MainActivity).filter { it.id != existing.id })
+                    memoDraft = null; memoText = null
+                    Toast.makeText(this@MainActivity, L("اتنقلت لسلة المهملات 🗑", "Moved to the bin 🗑"), Toast.LENGTH_SHORT).show()
+                    back()
+                }
+            }, matchWrap())
+        }
+    }
+
     // ---------------- Recycle bin ----------------
 
     private fun renderTrash() {
@@ -2035,9 +2211,9 @@ class MainActivity : Activity() {
             return
         }
         for (item in items) {
-            val icon = when (item.kind) { "section" -> "🗂"; "appt" -> "📅"; "note" -> "📝"; "folder" -> "📒"; else -> "☑" }
+            val icon = when (item.kind) { "section" -> "🗂"; "appt" -> "📅"; "memo" -> "🤍"; "note" -> "📝"; "folder" -> "📒"; else -> "☑" }
             val kindName = when (item.kind) {
-                "section" -> L("قسم ومهامه", "Section"); "appt" -> L("معاد", "Appointment")
+                "section" -> L("قسم ومهامه", "Section"); "appt" -> L("معاد", "Appointment"); "memo" -> L("تذكرة", "Reminder")
                 "note" -> L("ملاحظة", "Note"); "folder" -> L("قسم ملاحظات", "Notes folder"); else -> L("مهمة", "Task")
             }
             val card = column().apply {
@@ -2093,6 +2269,11 @@ class MainActivity : Activity() {
                 if (cats.none { it.id == c.id }) { cats.add(c); saveCats() }
                 val back = tasksFrom("tasks").filter { b -> tasks.none { it.id == b.id } }
                 tasks.addAll(back); save(); back.forEach { Reminders.schedule(this, it) }
+            }
+            "memo" -> {
+                val m = Memo.fromJson(d)
+                val all = Memos.load(this)
+                if (all.none { it.id == m.id }) { all.add(m); Memos.save(this, all) }
             }
             "appt" -> {
                 val a = Appointment.fromJson(d)

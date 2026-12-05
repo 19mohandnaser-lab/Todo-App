@@ -106,6 +106,13 @@ object Reminders {
 
     const val ACTION_TEST = "com.todoapp.app.TEST"
     const val ACTION_CHEER = "com.todoapp.app.CHEER"
+    const val ACTION_MEMO = "com.todoapp.app.MEMO"
+
+    private fun memoIntent(ctx: Context, id: String) = broadcast(ctx, ACTION_MEMO, id, "", id.hashCode() + 11)
+    fun scheduleMemo(ctx: Context, id: String, at: Long) = setAlarmClock(ctx, at, memoIntent(ctx, id))
+    fun cancelMemo(ctx: Context, id: String) {
+        (ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(memoIntent(ctx, id))
+    }
 
     /** Keeps the encouraging messages going without pushing the next one later every time the app opens. */
     fun scheduleCheerIfMissing(ctx: Context) {
@@ -392,6 +399,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 Appointments.scheduleAll(ctx)
             }
             Reminders.ACTION_TIMER -> StudyTimer.onPhaseEnd(ctx)
+            Reminders.ACTION_MEMO -> if (id != null) Memos.fire(ctx, id)
             Reminders.ACTION_CHEER -> {
                 val today = Days.today()
                 val open = TaskStore(ctx).load().filter { it.day == today && !it.done && it.fixedKey == null }

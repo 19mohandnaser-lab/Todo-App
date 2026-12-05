@@ -93,6 +93,7 @@ object Daily {
         Reminders.scheduleMorning(ctx)
         Reminders.scheduleCheerIfMissing(ctx)
         Appointments.scheduleAll(ctx)
+        Memos.scheduleAll(ctx)
         return tasks
     }
 

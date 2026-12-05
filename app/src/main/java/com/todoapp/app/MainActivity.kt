@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     private val STATS = "stats"
     private val SETTINGS = "settings"
     private val EDIT = "edit" // one setting of a task, arg = "taskId|field"
+    private val SETUP = "setup" // making sure notifications arrive with the app closed
 
     private val stack = ArrayList<Screen>()
     private val screen get() = stack.last()
@@ -148,7 +149,117 @@ class MainActivity : Activity() {
         handler.removeCallbacks(secondTicker)
         handler.post(ticker)
         handler.post(secondTicker)
-        if (screen.kind == TASK || screen.kind == EDIT) render()
+        if (screen.kind == TASK || screen.kind == EDIT || screen.kind == SETUP) render()
+        maybeOfferSetup()
+    }
+
+    /** Once: if the phone may stop our notifications, offer the setup page. */
+    private fun maybeOfferSetup() {
+        if (store.wasAsked("setup_offer")) return
+        if (setupProblems() == 0) return
+        store.markAsked("setup_offer")
+        AlertDialog.Builder(this)
+            .setTitle(L("عشان الإشعارات توصلك والتطبيق مقفول", "So notifications arrive with the app closed"))
+            .setMessage(L("محتاجين نظبط حاجتين في الموبايل، دقيقة واحدة بس.", "A couple of phone settings need a quick change."))
+            .setPositiveButton(L("يلا نظبطها", "Set it up")) { _, _ -> go(Screen(SETUP)) }
+            .setNegativeButton(L("بعدين", "Later"), null)
+            .show()
+    }
+
+    private fun notificationsOn(): Boolean =
+        (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).areNotificationsEnabled()
+
+    private fun exactAlarmsOn(): Boolean =
+        Build.VERSION.SDK_INT < 31 || (getSystemService(ALARM_SERVICE) as android.app.AlarmManager).canScheduleExactAlarms()
+
+    private fun batteryFree(): Boolean =
+        (getSystemService(POWER_SERVICE) as android.os.PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+    private fun fullScreenOn(): Boolean =
+        Build.VERSION.SDK_INT < 34 || (getSystemService(NOTIFICATION_SERVICE) as android.app.NotificationManager).canUseFullScreenIntent()
+
+    private fun setupProblems() = listOf(notificationsOn(), exactAlarmsOn(), batteryFree()).count { !it }
+
+    private fun openSettings(vararg intents: Intent) {
+        for (i in intents) {
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (e: Exception) { }
+        }
+        Toast.makeText(this, L("افتح إعدادات الموبايل ← التطبيقات ← طالب ثانوي", "Open phone settings › Apps › this app"), Toast.LENGTH_LONG).show()
+    }
+
+    private fun appDetails() = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+
+    private fun renderSetup() {
+        header(L("الإشعارات توصل دايماً", "Reliable notifications"), showBack = true)
+        content.addView(label(L(
+            "الإشعارات بتتجدول جوا الموبايل نفسه، فبتوصل حتى لو التطبيق مقفول. بس بعض الموبايلات بتقفل التطبيقات عشان توفّر البطارية، فظبّط الحاجات دي:",
+            "Notifications are scheduled by the phone itself, so they arrive with the app closed. Some phones stop apps to save battery, so check these:"
+        ), 13f, sub).apply { setPadding(0, dp(6), 0, dp(6)) })
+
+        fun step(ok: Boolean, title: String, desc: String, action: () -> Unit) {
+            val card = row().apply {
+                setPadding(dp(14), dp(14), dp(14), dp(14))
+                background = rounded(cardColor(), if (ok) null else gold, radius = 16)
+                setOnClickListener { action() }
+            }
+            card.addView(label(if (ok) "✅" else "⚠️", 20f).apply { setPadding(0, 0, dp(12), 0) })
+            val col = column()
+            col.addView(label(title, 15f, bold = true))
+            col.addView(label(desc, 12f, sub))
+            card.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(label(if (ok) L("تمام", "OK") else L("ظبّط", "Fix"), 14f, if (ok) green else gold, bold = true))
+            content.addView(card, matchWrap(8))
+        }
+
+        step(notificationsOn(), L("السماح بالإشعارات", "Allow notifications"), L("من غيرها مفيش أي إشعار هيظهر", "Without it nothing shows")) {
+            if (Build.VERSION.SDK_INT >= 26) openSettings(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName), appDetails())
+            else openSettings(appDetails())
+        }
+        step(batteryFree(), L("من غير توفير بطارية", "No battery limits"), L("عشان الموبايل ميقفلش التطبيق وهو في الخلفية", "So the phone doesn't stop the app")) {
+            @Suppress("BatteryLife")
+            openSettings(
+                Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+                Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS), appDetails()
+            )
+        }
+        step(exactAlarmsOn(), L("المنبهات في معادها بالظبط", "Exact alarms"), L("عشان الصلاة والمهام توصل في الدقيقة نفسها", "So reminders arrive on the minute")) {
+            if (Build.VERSION.SDK_INT >= 31) openSettings(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")), appDetails())
+        }
+        step(fullScreenOn(), L("المنبه يظهر على الشاشة", "Full-screen alarm"), L("عشان صفحة المنبه تفتح والشاشة مقفولة", "So the alarm page opens on the lock screen")) {
+            if (Build.VERSION.SDK_INT >= 34) openSettings(Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")), appDetails())
+        }
+
+        val brand = Build.MANUFACTURER.lowercase(Locale.US)
+        val autoStart = listOf(
+            "xiaomi" to Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            "redmi" to Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            "poco" to Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+            "oppo" to Intent().setClassName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            "realme" to Intent().setClassName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"),
+            "vivo" to Intent().setClassName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"),
+            "huawei" to Intent().setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            "honor" to Intent().setClassName("com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"),
+            "infinix" to Intent().setClassName("com.transsion.phonemanager", "com.itel.autobootmanager.activity.AutoBootMgrActivity"),
+            "tecno" to Intent().setClassName("com.transsion.phonemanager", "com.itel.autobootmanager.activity.AutoBootMgrActivity")
+        ).firstOrNull { brand.contains(it.first) }?.second
+        if (autoStart != null) {
+            optionRow("🚀 " + L("التشغيل التلقائي (فعّله للتطبيق)", "Autostart (turn it on for this app)"), null) { openSettings(autoStart, appDetails()) }
+        }
+        content.addView(label(L(
+            "ومتقفلش التطبيق بالسحب من قايمة التطبيقات المفتوحة لو موبايلك بيعمل \"إيقاف إجباري\" ساعتها.",
+            "Also avoid force-stopping the app from recent apps."
+        ), 12f, sub).apply { setPadding(dp(4), dp(10), dp(4), 0) })
+
+        content.addView(label("🧪  " + L("جرّب: ابعتلي إشعار بعد دقيقة", "Test: send a notification in 1 minute"), 15f, Color.BLACK, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = rounded(accent, radius = 26)
+            setOnClickListener {
+                Reminders.scheduleTest(this@MainActivity)
+                Toast.makeText(this@MainActivity, L("اقفل التطبيق واستنى دقيقة 👌", "Close the app and wait a minute 👌"), Toast.LENGTH_LONG).show()
+            }
+        }, matchWrap(18))
     }
 
     override fun onPause() {
@@ -438,6 +549,7 @@ class MainActivity : Activity() {
             TODAY -> renderToday()
             TASK -> renderTask(screen.arg ?: "")
             EDIT -> renderEditor(screen.arg ?: "")
+            SETUP -> renderSetup()
             STATS -> renderStats()
             SETTINGS -> renderSettings()
         }
@@ -1389,6 +1501,10 @@ class MainActivity : Activity() {
         sectionTitle(L("عام", "General"))
         optionRow(L("اللغة", "Language"), if (Lang.isArabic) "العربية" else "English") { languageMenu() }
         optionRow(L("الخلفية", "Background"), if (hasBackground()) L("صورة", "Photo") else L("سودا", "Black")) { backgroundMenu() }
+
+        val problems = setupProblems()
+        optionRow("🔔 " + L("الإشعارات توصل والتطبيق مقفول", "Notifications with the app closed"),
+            if (problems == 0) "✅" else "⚠️ " + L("محتاج ظبط", "Needs setup")) { go(Screen(SETUP)) }
 
         sectionTitle(L("حفظ المهام", "Keep your tasks"))
         optionRow("💾 " + L("احفظ نسخة من مهامك", "Save a backup"), null) {

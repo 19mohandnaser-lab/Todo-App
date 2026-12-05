@@ -92,6 +92,25 @@ object Reminders {
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
+    /** Like an alarm clock: the most reliable kind, the phone won't delay it to save battery. */
+    private fun setAlarmClock(ctx: Context, at: Long, pi: PendingIntent) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val canExact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        if (!canExact) { setAlarm(ctx, at, pi); return }
+        try {
+            am.setAlarmClock(AlarmManager.AlarmClockInfo(at, openApp(ctx)), pi)
+        } catch (e: Exception) {
+            setAlarm(ctx, at, pi)
+        }
+    }
+
+    const val ACTION_TEST = "com.todoapp.app.TEST"
+
+    /** Sends a test notification in one minute, so you can close the app and check it arrives. */
+    fun scheduleTest(ctx: Context) {
+        setAlarm(ctx, System.currentTimeMillis() + 60_000L, simple(ctx, ACTION_TEST, 770006))
+    }
+
     fun broadcast(ctx: Context, action: String, id: String, title: String, code: Int): PendingIntent {
         val i = Intent(ctx, ReminderReceiver::class.java).apply {
             this.action = action
@@ -107,7 +126,9 @@ object Reminders {
         if (t.done) return
         val at = Days.millis(t.day, min)
         if (at <= System.currentTimeMillis()) return
-        setAlarm(ctx, at, broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
+        val pi = broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode())
+        val isPrayer = t.fixedKey in Prayer.prayers
+        if (t.alarm || isPrayer) setAlarmClock(ctx, at, pi) else setAlarm(ctx, at, pi)
     }
 
     fun cancel(ctx: Context, t: Task) {
@@ -186,7 +207,7 @@ object Reminders {
         am.cancel(apptIntent(ctx, a))
     }
 
-    fun scheduleTimer(ctx: Context, at: Long) = setAlarm(ctx, at, simple(ctx, ACTION_TIMER, TIMER_CODE))
+    fun scheduleTimer(ctx: Context, at: Long) = setAlarmClock(ctx, at, simple(ctx, ACTION_TIMER, TIMER_CODE))
 
     fun cancelTimer(ctx: Context) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -311,6 +332,8 @@ class ReminderReceiver : BroadcastReceiver() {
                     Reminders.ringAlarm(ctx, id, title ?: "")
                     return
                 }
+                // Keep the chain going even if the app is never opened.
+                if (id != Reminders.TIMER_ID) try { Reminders.scheduleDaily(ctx) } catch (e: Exception) { }
                 // Skip if the task was marked or deleted in the meantime.
                 val task = TaskStore(ctx).load().firstOrNull { it.id == id } ?: return
                 if (task.done) return
@@ -340,6 +363,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 Appointments.scheduleAll(ctx)
             }
             Reminders.ACTION_TIMER -> StudyTimer.onPhaseEnd(ctx)
+            Reminders.ACTION_TEST -> Reminders.notify(
+                ctx, 770012, Lang.t("✅ الإشعارات شغالة", "✅ Notifications work"),
+                Lang.t("الإشعار ده وصلك والتطبيق مقفول، يبقى كله تمام 👌", "This arrived with the app closed, all good 👌")
+            )
             Reminders.ACTION_MORNING -> {
                 Daily.morningText(ctx)?.let {
                     Reminders.notify(ctx, 770011, Cheer.morningTitle(), it)

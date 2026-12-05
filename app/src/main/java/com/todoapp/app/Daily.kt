@@ -85,6 +85,8 @@ object Daily {
         changed = store.createRepeatsFor(tomorrow, tasks) || changed
         changed = Prayer.ensureDay(ctx, today, tasks) || changed
         changed = Prayer.ensureDay(ctx, tomorrow, tasks) || changed
+        // A couple of days ahead too, in case the phone stays untouched.
+        changed = Prayer.ensureDay(ctx, Days.offset(today, 2), tasks) || changed
         if (changed) store.save(tasks)
         Reminders.rescheduleAll(ctx, tasks)
         Reminders.scheduleDaily(ctx)

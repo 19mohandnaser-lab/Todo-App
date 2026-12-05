@@ -288,7 +288,12 @@ class ReminderReceiver : BroadcastReceiver() {
                 if (task.done) return
                 val name = task.displayTitle()
                 if (task.alarm) Reminders.ringAlarm(ctx, id, name)
-                else Reminders.notify(ctx, id.hashCode(), if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers) Lang.t("🕌 حان وقت الصلاة", "🕌 Prayer time") else Lang.t("⏰ تذكير", "⏰ Reminder"), name, snoozeId = id)
+                else if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers)
+                    Reminders.notify(ctx, id.hashCode(), Lang.t("🕌 حان وقت الصلاة", "🕌 Prayer time"), name, snoozeId = id)
+                else {
+                    val (t, text) = Cheer.task(name)
+                    Reminders.notify(ctx, id.hashCode(), t, text, snoozeId = id)
+                }
             }
             Reminders.ACTION_SNOOZE -> {
                 if (id == null || title == null) return
@@ -300,17 +305,14 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.ACTION_DAILY -> Daily.ensure(ctx)
             Reminders.ACTION_APPT -> {
                 val a = Appointments.load(ctx).firstOrNull { it.id == id } ?: return
-                Reminders.notify(
-                    ctx, a.id.hashCode() + 8,
-                    (if (a.special) "⭐ " else "📅 ") + Lang.t("معاد كمان ${Appointments.REMIND_BEFORE} دقيقة", "In ${Appointments.REMIND_BEFORE} minutes"),
-                    a.title + " · " + Days.timeLabel(a.minute)
-                )
+                val (t, text) = Cheer.appointment(a.title, Days.timeLabel(a.minute), a.special, Appointments.REMIND_BEFORE)
+                Reminders.notify(ctx, a.id.hashCode() + 8, t, text)
                 Appointments.scheduleAll(ctx)
             }
             Reminders.ACTION_TIMER -> StudyTimer.onPhaseEnd(ctx)
             Reminders.ACTION_MORNING -> {
                 Daily.morningText(ctx)?.let {
-                    Reminders.notify(ctx, 770011, Lang.t("☀️ صباح الخير", "☀️ Good morning"), it)
+                    Reminders.notify(ctx, 770011, Cheer.morningTitle(), it)
                 }
                 Reminders.scheduleMorning(ctx)
             }
@@ -322,13 +324,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 val dl = store.dayDeadline(today)
                 val left = store.load().count { it.day == today && !it.done && store.effectiveDeadline(it, cats) == dl }
                 if (left > 0) {
-                    Reminders.notify(
-                        ctx, 770002, Lang.t("⌛ الديدلاين قرّب", "⌛ Deadline is close"),
-                        Lang.t(
-                            "فاضل ${Reminders.WARN_BEFORE_MINUTES} دقيقة، ولسه عندك $left مهام",
-                            "${Reminders.WARN_BEFORE_MINUTES} minutes left and $left tasks still open"
-                        )
-                    )
+                    val (t, text) = Cheer.deadline(Reminders.WARN_BEFORE_MINUTES, left)
+                    Reminders.notify(ctx, 770002, t, text)
                 }
             }
         }

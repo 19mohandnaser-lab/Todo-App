@@ -150,6 +150,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        try { previewing?.stop() } catch (e: Exception) { }
         commitTaskEdits()
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(secondTicker)
@@ -1345,7 +1346,7 @@ class MainActivity : Activity() {
             L("الصوت العادي", "Default sound"), L("اختار من أصوات الموبايل", "Choose from phone sounds"), L("صامت", "Silent")
         )) { _, w ->
             when (w) {
-                0 -> { AppSettings.setReminderSound(this, AppSettings.DEFAULT); render() }
+                0 -> { AppSettings.setReminderSound(this, AppSettings.DEFAULT); previewSound(AppSettings.reminderUri(this)); render() }
                 1 -> pickSound(reqReminderSound, RingtoneManager.TYPE_NOTIFICATION, AppSettings.reminderSound(this))
                 2 -> { AppSettings.setReminderSound(this, AppSettings.SILENT); render() }
             }
@@ -1356,9 +1357,22 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setItems(arrayOf(
             L("صوت المنبه العادي", "Default alarm sound"), L("اختار من أصوات الموبايل", "Choose from phone sounds")
         )) { _, w ->
-            if (w == 0) { AppSettings.setAlarmSound(this, AppSettings.DEFAULT); render() }
+            if (w == 0) { AppSettings.setAlarmSound(this, AppSettings.DEFAULT); previewSound(AppSettings.alarmUri(this)); render() }
             else pickSound(reqAlarmSound, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE, AppSettings.alarmSound(this))
         }.show()
+    }
+
+    private var previewing: android.media.Ringtone? = null
+
+    /** Plays a chosen sound for a few seconds so you hear what you picked. */
+    private fun previewSound(uri: Uri?) {
+        try { previewing?.stop() } catch (e: Exception) { }
+        if (uri == null) return
+        val r = try { RingtoneManager.getRingtone(this, uri) } catch (e: Exception) { null } ?: return
+        previewing = r
+        try { r.play() } catch (e: Exception) { return }
+        Toast.makeText(this, "🔊 " + (r.getTitle(this) ?: ""), Toast.LENGTH_SHORT).show()
+        handler.postDelayed({ try { r.stop() } catch (e: Exception) { } }, 4000)
     }
 
     private fun pickSound(req: Int, type: Int, current: String) {
@@ -1754,6 +1768,7 @@ class MainActivity : Activity() {
                 if (uri != null) {
                     if (requestCode == reqReminderSound) AppSettings.setReminderSound(this, uri.toString())
                     else AppSettings.setAlarmSound(this, uri.toString())
+                    previewSound(uri)
                 }
                 render()
             }

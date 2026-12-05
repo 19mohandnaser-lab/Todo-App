@@ -1277,6 +1277,7 @@ class MainActivity : Activity() {
             background = rounded(cardColor())
         }
         editNote = note
+        ListContinuer.attach(note)
         content.addView(note, matchWrap())
 
         if (t.catId == Cats.STUDY && !t.done) {

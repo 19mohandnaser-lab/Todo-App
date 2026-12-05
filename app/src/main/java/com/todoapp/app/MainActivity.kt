@@ -429,7 +429,7 @@ class MainActivity : Activity() {
 
     private fun renderHome() {
         val top = row()
-        top.addView(label(L("مهامي", "My tasks"), 24f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label(L("طالب ثانوي", "High school student"), 24f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(label("📅 " + Days.dayLabel(viewDay) + " ▾", 14f, accent).apply {
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rounded(cardColor(), radius = 18)

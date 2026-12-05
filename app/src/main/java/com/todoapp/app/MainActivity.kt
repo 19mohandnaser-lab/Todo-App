@@ -58,6 +58,9 @@ class MainActivity : Activity() {
     private val SETUP = "setup" // making sure notifications arrive with the app closed
     private val TRASH = "trash"
     private val ARRANGE = "arrange"
+    private val NOTES = "notes"
+    private val NFOLDER = "nfolder" // arg = folder id
+    private val NOTE = "note"       // arg = note id
     private val MEMOS = "memos"
     private val MEMO = "memo" // edit one, arg = id or "new"
 
@@ -72,6 +75,9 @@ class MainActivity : Activity() {
     private val reqBackupSave = 16
     private val reqBackupLoad = 17
     private val reqAdhanFile = 18
+    private val reqNoteImage = 19
+    private val reqNotePdf = 20
+    private var pdfFolderId: String? = null
 
     private lateinit var store: TaskStore
     private var tasks: MutableList<Task> = mutableListOf()
@@ -98,7 +104,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
-            if (screen.kind != TASK && screen.kind != EDIT && screen.kind != MEMO) {
+            if (screen.kind != TASK && screen.kind != EDIT && screen.kind != MEMO && screen.kind != NOTE) {
                 checkNewDay()
                 render()
                 maybeAskEndOfDay()
@@ -154,7 +160,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(secondTicker)
         handler.post(ticker)
         handler.post(secondTicker)
-        if (screen.kind == TASK || screen.kind == EDIT || screen.kind == SETUP) render()
+        if (screen.kind in listOf(TASK, EDIT, SETUP, NOTE, MEMO, NFOLDER, NOTES)) render()
         maybeOfferSetup()
     }
 
@@ -472,9 +478,10 @@ class MainActivity : Activity() {
 
     private fun renderNav() {
         nav.removeAllViews()
-        val selected = when (screen.kind) { STATS -> STATS; SETTINGS, SETUP, TRASH -> SETTINGS; MEMOS, MEMO -> MEMOS; else -> HOME }
+        val selected = when (screen.kind) { STATS -> STATS; SETTINGS, SETUP, TRASH -> SETTINGS; MEMOS, MEMO -> MEMOS; NOTES, NFOLDER, NOTE -> NOTES; else -> HOME }
         val items = listOf(
             Triple(HOME, "▦", L("الرئيسية", "Home")),
+            Triple(NOTES, "📝", L("ملاحظات", "Notes")),
             Triple(MEMOS, "🤍", L("ذكّرني", "Remind")),
             Triple(STATS, "▮▮", L("الإحصائيات", "Stats")),
             Triple(SETTINGS, "⚙", L("الإعدادات", "Settings"))
@@ -559,6 +566,9 @@ class MainActivity : Activity() {
             TRASH -> renderTrash()
             MEMOS -> renderMemos()
             ARRANGE -> renderArrange()
+            NOTES -> renderNotes()
+            NFOLDER -> renderFolder(screen.arg ?: "")
+            NOTE -> renderNote(screen.arg ?: "")
             MEMO -> renderMemoEditor(screen.arg ?: "new")
             STATS -> renderStats()
             SETTINGS -> renderSettings()
@@ -1298,6 +1308,7 @@ class MainActivity : Activity() {
     // ---------------- Task page ----------------
 
     private fun commitTaskEdits() {
+        commitNoteEdits()
         val t = editingTask ?: return
         var changed = false
         editTitle?.text?.toString()?.trim()?.let { if (it.isNotEmpty() && it != t.title) { t.title = it; changed = true } }
@@ -2403,8 +2414,391 @@ class MainActivity : Activity() {
         render()
     }
 
-    /** Filled in by the notes section. */
-    private fun restoreNotes(item: TrashItem): Boolean = false
+    private fun restoreNotes(item: TrashItem): Boolean {
+        val d = item.data
+        val folders = Notes.folders(this)
+        val notes = Notes.notes(this)
+        when (item.kind) {
+            "note" -> {
+                val n = Note.fromJson(d)
+                if (folders.none { it.id == n.folderId }) {
+                    // Its folder is gone: put it in a new one.
+                    val f = NoteFolder(name = L("ملاحظات راجعة", "Restored notes"), order = folders.size + 1)
+                    folders.add(f); Notes.saveFolders(this, folders); n.folderId = f.id
+                }
+                if (notes.none { it.id == n.id }) notes.add(n)
+            }
+            "folder" -> {
+                val f = NoteFolder.fromJson(d.getJSONObject("folder"))
+                if (folders.none { it.id == f.id }) { folders.add(f); Notes.saveFolders(this, folders) }
+                val arr = d.optJSONArray("notes") ?: org.json.JSONArray()
+                for (i in 0 until arr.length()) {
+                    val n = Note.fromJson(arr.getJSONObject(i))
+                    if (notes.none { it.id == n.id }) notes.add(n)
+                }
+            }
+            else -> return false
+        }
+        Notes.saveNotes(this, notes)
+        return true
+    }
+
+    // ---------------- Notes ----------------
+
+    private var editingNoteId: String? = null
+    private var noteTitleField: EditText? = null
+    private var noteBodyField: EditText? = null
+
+    private fun commitNoteEdits() {
+        val id = editingNoteId ?: return
+        val title = noteTitleField?.text?.toString()
+        val body = noteBodyField?.text?.toString()
+        editingNoteId = null; noteTitleField = null; noteBodyField = null
+        val all = Notes.notes(this)
+        val n = all.firstOrNull { it.id == id } ?: return
+        if (title != null && body != null && (title != n.title || body != n.body)) {
+            n.title = title; n.body = body; n.updatedAt = System.currentTimeMillis()
+            Notes.saveNotes(this, all)
+        }
+    }
+
+    private fun folderColor(f: NoteFolder) = Cats.colors[f.color.coerceIn(0, Cats.colors.size - 1)]
+
+    private fun renderNotes() {
+        header(L("ملاحظاتي", "My notes"))
+        val folders = Notes.folders(this)
+        val notes = Notes.notes(this)
+        content.addView(label(L("أقسام للملاحظات: اكتب، ضيف صور، وحوّل أي قسم لـ PDF.", "Folders for notes: write, add pictures, export any folder as PDF."), 13f, sub).apply {
+            setPadding(0, dp(6), 0, dp(4))
+        })
+        val cells = folders.map { f ->
+            val color = folderColor(f)
+            val inF = notes.filter { it.folderId == f.id }.sortedByDescending { it.updatedAt }
+            column().apply {
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = rounded(tinted(color), withAlpha(color, 0.25f), radius = 16)
+                minimumHeight = dp(110)
+                setOnClickListener { go(Screen(NFOLDER, f.id)) }
+                setOnLongClickListener { folderMenu(f); true }
+                addView(label(f.icon + "  " + f.name, 15f, color, bold = true).apply { maxLines = 1 })
+                inF.take(3).forEach { n ->
+                    addView(label("• " + n.title.ifBlank { n.body.lineSequence().firstOrNull() ?: "" }.ifBlank { "🖼" }, 12f, sub).apply {
+                        maxLines = 1; setPadding(0, dp(3), 0, 0)
+                    })
+                }
+                addView(label(L("${inF.size} ملاحظة", "${inF.size} notes"), 11f, color).apply { setPadding(0, dp(6), 0, 0) })
+            } as View
+        } + label("+  " + L("قسم جديد", "New folder"), 14f, sub).apply {
+            gravity = Gravity.CENTER
+            minimumHeight = dp(110)
+            background = rounded(Color.TRANSPARENT, starOff, radius = 16, dashed = true)
+            setOnClickListener { folderDialog(null) }
+        }
+        cells.chunked(2).forEach { pair ->
+            val r = row().apply { gravity = Gravity.TOP }
+            pair.forEachIndexed { i, v -> r.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i == 1) marginStart = dp(10) }) }
+            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
+            content.addView(r, matchWrap(10))
+        }
+    }
+
+    private fun folderDialog(existing: NoteFolder?) {
+        var color = existing?.color ?: 2
+        var icon = existing?.icon ?: Notes.folderIcons[0]
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
+        val name = EditText(this).apply {
+            hint = L("اسم القسم (فيزيا، كيميا، أفكار...)", "Folder name")
+            setText(existing?.name ?: "")
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(name)
+        val colorRow = row()
+        val colorViews = mutableListOf<View>()
+        fun paint() = colorViews.forEachIndexed { i, v ->
+            v.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Cats.colors[i]); if (i == color) setStroke(dp(3), white) }
+        }
+        Cats.colors.forEachIndexed { i, _ ->
+            val v = View(this).apply { setOnClickListener { color = i; paint() } }
+            colorViews.add(v); colorRow.addView(v, LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(6) })
+        }
+        paint()
+        box.addView(HorizontalScrollView(this).apply { addView(colorRow) }, matchWrap(12))
+        val iconViews = mutableListOf<TextView>()
+        fun paintIcons() = iconViews.forEach { v -> v.background = if (v.text.toString() == icon) rounded(Color.parseColor("#3C4043"), radius = 10) else null }
+        Notes.folderIcons.toList().chunked(6).forEach { chunk ->
+            val r = row()
+            chunk.forEach { ic ->
+                val v = label(ic, 22f).apply { gravity = Gravity.CENTER; setOnClickListener { icon = ic; paintIcons() } }
+                iconViews.add(v); r.addView(v, LinearLayout.LayoutParams(0, dp(42), 1f))
+            }
+            box.addView(r)
+        }
+        paintIcons()
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(if (existing == null) L("قسم ملاحظات جديد", "New notes folder") else L("تعديل القسم", "Edit folder"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val n = name.text.toString().trim()
+                if (n.isEmpty()) { name.error = L("اكتب اسم القسم", "Enter a name"); return@setOnClickListener }
+                val all = Notes.folders(this)
+                if (existing == null) all.add(NoteFolder(name = n, color = color, icon = icon, order = (all.maxOfOrNull { it.order } ?: 0) + 1))
+                else all.firstOrNull { it.id == existing.id }?.let { it.name = n; it.color = color; it.icon = icon }
+                Notes.saveFolders(this, all)
+                dialog.dismiss(); render()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun exportPdf(f: NoteFolder) {
+        pdfFolderId = f.id
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_TITLE, f.name.replace(Regex("[\\\\/:*?\"<>|]"), " ") + ".pdf")
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, reqNotePdf)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, L("مش لاقي مكان أحفظ فيه", "No place to save"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun folderMenu(f: NoteFolder) {
+        AlertDialog.Builder(this)
+            .setTitle(f.icon + "  " + f.name)
+            .setItems(arrayOf(
+                L("تعديل الاسم واللون", "Edit name and color"),
+                "📄 " + L("حوّله PDF ونزّله", "Export as PDF"),
+                L("حرّكه لقدام", "Move earlier"), L("حرّكه لورا", "Move later"),
+                "🗑 " + L("امسح القسم وملاحظاته", "Delete folder and notes")
+            )) { _, w ->
+                when (w) {
+                    0 -> folderDialog(f)
+                    1 -> exportPdf(f)
+                    2, 3 -> {
+                        val all = Notes.folders(this)
+                        val i = all.indexOfFirst { it.id == f.id }
+                        val j = if (w == 2) i - 1 else i + 1
+                        if (i >= 0 && j in all.indices) {
+                            val tmp = all[i]; all[i] = all[j]; all[j] = tmp
+                            all.forEachIndexed { k, x -> x.order = k + 1 }
+                            Notes.saveFolders(this, all); render()
+                        }
+                    }
+                    4 -> AlertDialog.Builder(this)
+                        .setTitle(L("تمسح \"${f.name}\" وملاحظاته؟", "Delete \"${f.name}\" and its notes?"))
+                        .setMessage(L("هيروح لسلة المهملات ${Trash.KEEP_DAYS} أيام", "It goes to the bin for ${Trash.KEEP_DAYS} days"))
+                        .setPositiveButton(L("امسح", "Delete")) { _, _ ->
+                            val notes = Notes.notes(this)
+                            val arr = org.json.JSONArray(); notes.filter { it.folderId == f.id }.forEach { arr.put(it.toJson()) }
+                            Trash.add(this, TrashItem(kind = "folder", label = f.icon + " " + f.name,
+                                data = org.json.JSONObject().put("folder", f.toJson()).put("notes", arr)))
+                            Notes.saveNotes(this, notes.filter { it.folderId != f.id })
+                            Notes.saveFolders(this, Notes.folders(this).filter { it.id != f.id })
+                            if (screen.kind == NFOLDER) tab(NOTES) else render()
+                        }
+                        .setNegativeButton(L("لأ", "No"), null).show()
+                }
+            }.show()
+    }
+
+    private fun renderFolder(id: String) {
+        val f = Notes.folders(this).firstOrNull { it.id == id } ?: run { tab(NOTES); return }
+        val color = folderColor(f)
+        header(f.icon + "  " + f.name, color, showBack = true) { folderMenu(f) }
+        // Notes opened and left empty aren't kept.
+        Notes.notes(this).let { all -> if (all.any { it.isEmpty() }) Notes.saveNotes(this, all.filter { !it.isEmpty() }) }
+        val notes = Notes.notes(this).filter { it.folderId == f.id }.sortedByDescending { it.updatedAt }
+
+        val actions = row()
+        actions.addView(label("+  " + L("ملاحظة جديدة", "New note"), 15f, color).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener {
+                val all = Notes.notes(this@MainActivity)
+                val n = Note(folderId = f.id)
+                all.add(n); Notes.saveNotes(this@MainActivity, all)
+                go(Screen(NOTE, n.id))
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(label("📄 PDF", 15f, white).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { exportPdf(f) }
+        }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+        content.addView(actions, matchWrap(12))
+
+        if (notes.isEmpty()) {
+            content.addView(label("📝\n" + L("مفيش ملاحظات لسه", "No notes yet"), 15f, sub).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(36), 0, 0)
+            }, matchWrap())
+            return
+        }
+        // Two columns like Keep: each note goes under the shorter column.
+        val cols = row().apply { gravity = Gravity.TOP }
+        val left = column(); val right = column()
+        cols.addView(left, LinearLayout.LayoutParams(0, -2, 1f))
+        cols.addView(right, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+        var hl = 0; var hr = 0
+        for (n in notes) {
+            val card = column().apply {
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                background = rounded(cardColor(), withAlpha(color, 0.2f), radius = 14)
+                setOnClickListener { go(Screen(NOTE, n.id)) }
+            }
+            var weight = 2
+            n.images.firstOrNull()?.let { img ->
+                Notes.thumb(this, img, 400)?.let { bmp ->
+                    card.addView(ImageView(this).apply {
+                        setImageBitmap(bmp); adjustViewBounds = true; scaleType = ImageView.ScaleType.CENTER_CROP
+                        clipToOutline = true; background = rounded(Color.TRANSPARENT, radius = 10)
+                        maxHeight = dp(160)
+                    }, matchWrap())
+                    weight += 5
+                }
+            }
+            if (n.title.isNotBlank()) card.addView(label(n.title, 15f, bold = true).apply { setPadding(0, dp(6), 0, dp(2)) })
+            if (n.body.isNotBlank()) {
+                card.addView(label(n.body, 13f, sub).apply { maxLines = 8 })
+                weight += minOf(8, n.body.lines().size + n.body.length / 40)
+            }
+            if (n.images.size > 1) card.addView(label("🖼 ${n.images.size}", 11f, sub).apply { setPadding(0, dp(4), 0, 0) })
+            if (hl <= hr) { left.addView(card, matchWrap(if (left.childCount == 0) 0 else 10)); hl += weight }
+            else { right.addView(card, matchWrap(if (right.childCount == 0) 0 else 10)); hr += weight }
+        }
+        content.addView(cols, matchWrap())
+    }
+
+    private fun renderNote(id: String) {
+        val n = Notes.notes(this).firstOrNull { it.id == id } ?: run { back(); return }
+        val f = Notes.folders(this).firstOrNull { it.id == n.folderId }
+        val color = f?.let { folderColor(it) } ?: accent
+        header(f?.let { it.icon + "  " + it.name } ?: "", color, showBack = true) {
+            AlertDialog.Builder(this).setItems(arrayOf(
+                "🗑 " + L("امسح الملاحظة", "Delete note"), "📂 " + L("انقلها لقسم تاني", "Move to another folder")
+            )) { _, w ->
+                if (w == 0) {
+                    commitNoteEdits()
+                    val all = Notes.notes(this)
+                    all.firstOrNull { it.id == n.id }?.let { cur ->
+                        if (!cur.isEmpty()) Trash.add(this, TrashItem(kind = "note", label = cur.title.ifBlank { cur.body.take(40) }.ifBlank { "🖼" }, data = cur.toJson()))
+                    }
+                    Notes.saveNotes(this, all.filter { it.id != n.id })
+                    Toast.makeText(this, L("اتنقلت لسلة المهملات 🗑", "Moved to the bin 🗑"), Toast.LENGTH_SHORT).show()
+                    back()
+                } else {
+                    val folders = Notes.folders(this)
+                    AlertDialog.Builder(this).setItems(folders.map { it.icon + " " + it.name }.toTypedArray()) { _, i ->
+                        commitNoteEdits()
+                        val all = Notes.notes(this)
+                        all.firstOrNull { it.id == n.id }?.folderId = folders[i].id
+                        Notes.saveNotes(this, all)
+                        stack.removeAt(stack.size - 1)
+                        if (screen.kind == NFOLDER) stack[stack.size - 1] = Screen(NFOLDER, folders[i].id)
+                        stack.add(Screen(NOTE, n.id))
+                        render()
+                    }.show()
+                }
+            }.show()
+        }
+
+        val title = EditText(this).apply {
+            setText(n.title)
+            hint = L("العنوان", "Title")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
+            setTextColor(white); setHintTextColor(starOff)
+            setTypeface(typeface, Typeface.BOLD)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = null
+            setPadding(0, dp(12), 0, dp(4))
+        }
+        content.addView(title, matchWrap())
+        val body = EditText(this).apply {
+            setText(n.body)
+            hint = L("اكتب ملاحظتك... (اكتب 1. في أول السطر وهتبقى قايمة مرقّمة)", "Write your note... (start a line with 1. for a numbered list)")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(white); setHintTextColor(starOff)
+            minLines = 6
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            background = null
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        ListContinuer.attach(body)
+        content.addView(body, matchWrap())
+        editingNoteId = n.id; noteTitleField = title; noteBodyField = body
+
+        // Pictures
+        n.images.forEachIndexed { i, img ->
+            val bmp = Notes.thumb(this, img, 1200) ?: return@forEachIndexed
+            val frame = FrameLayout(this)
+            frame.addView(ImageView(this).apply {
+                setImageBitmap(bmp); adjustViewBounds = true
+                clipToOutline = true; background = rounded(Color.TRANSPARENT, radius = 14)
+                setOnClickListener { showImage(img) }
+            }, FrameLayout.LayoutParams(-1, -2))
+            frame.addView(label("✕", 16f, white, bold = true).apply {
+                gravity = Gravity.CENTER
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 0, 0, 0)) }
+                contentDescription = L("شيل الصورة", "Remove picture")
+                setOnClickListener {
+                    AlertDialog.Builder(this@MainActivity).setTitle(L("تشيل الصورة دي؟", "Remove this picture?"))
+                        .setPositiveButton(L("شيل", "Remove")) { _, _ ->
+                            commitNoteEdits()
+                            val all = Notes.notes(this@MainActivity)
+                            all.firstOrNull { it.id == n.id }?.let { it.images.removeAt(i); it.updatedAt = System.currentTimeMillis() }
+                            Notes.saveNotes(this@MainActivity, all)
+                            Notes.image(this@MainActivity, img).delete()
+                            render()
+                        }.setNegativeButton(L("لأ", "No"), null).show()
+                }
+            }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+            content.addView(frame, matchWrap(10))
+        }
+
+        val tools = row()
+        tools.addView(label("🖼  " + L("ضيف صورة", "Add picture"), 14f, color).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(cardColor())
+            setOnClickListener {
+                commitNoteEdits()
+                editingNoteId = n.id; noteTitleField = title; noteBodyField = body
+                val pick = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+                try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(Intent.createChooser(pick, null), reqNoteImage)
+                } catch (e: ActivityNotFoundException) { }
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        tools.addView(label("🎤  " + L("اكتب بصوتك", "Voice"), 14f, color).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(12), dp(12), dp(12))
+            background = rounded(cardColor())
+            setOnClickListener { listenInto(body) }
+        }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        content.addView(tools, matchWrap(14))
+        content.addView(label(L("بتتحفظ لوحدها", "Saved automatically"), 11f, sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }, matchWrap())
+    }
+
+    private fun showImage(name: String) {
+        val bmp = Notes.thumb(this, name, 2000) ?: return
+        val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        d.setContentView(ImageView(this).apply {
+            setImageBitmap(bmp); scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.BLACK)
+            setOnClickListener { d.dismiss() }
+        })
+        d.show()
+    }
 
     // ---------------- Voice typing ----------------
 
@@ -2487,6 +2881,29 @@ class MainActivity : Activity() {
                     Adhan.play(this, preview = true)
                     Toast.makeText(this, L("اتضاف الأذان ✔", "Adhan added ✔"), Toast.LENGTH_LONG).show()
                     render()
+                }
+            }
+            reqNoteImage -> {
+                val uri = data.data ?: return
+                val n = Notes.notes(this).firstOrNull { it.id == screen.arg } ?: return
+                commitNoteEdits()
+                val name = try { Notes.addImage(this, uri) } catch (e: Exception) { null }
+                if (name == null) { Toast.makeText(this, L("مقدرتش أفتح الصورة", "Couldn't open the picture"), Toast.LENGTH_LONG).show(); return }
+                val all = Notes.notes(this)
+                all.firstOrNull { it.id == n.id }?.let { it.images.add(name); it.updatedAt = System.currentTimeMillis() }
+                Notes.saveNotes(this, all)
+                render()
+            }
+            reqNotePdf -> {
+                val uri = data.data ?: return
+                val f = Notes.folders(this).firstOrNull { it.id == pdfFolderId } ?: return
+                try {
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        Notes.writePdf(this, f, Notes.notes(this).filter { it.folderId == f.id }.sortedByDescending { it.updatedAt }, out)
+                    }
+                    Toast.makeText(this, L("اتحفظ الـ PDF ✔", "PDF saved ✔"), Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, L("مقدرتش أعمل الـ PDF", "Couldn't make the PDF"), Toast.LENGTH_LONG).show()
                 }
             }
             reqBackupSave -> {

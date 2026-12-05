@@ -63,6 +63,8 @@ class MainActivity : Activity() {
     private val reqNotify = 13
     private val reqReminderSound = 14
     private val reqAlarmSound = 15
+    private val reqBackupSave = 16
+    private val reqBackupLoad = 17
 
     private lateinit var store: TaskStore
     private var tasks: MutableList<Task> = mutableListOf()
@@ -1202,6 +1204,33 @@ class MainActivity : Activity() {
         optionRow(L("اللغة", "Language"), if (Lang.isArabic) "العربية" else "English") { languageMenu() }
         optionRow(L("الخلفية", "Background"), if (hasBackground()) L("صورة", "Photo") else L("سودا", "Black")) { backgroundMenu() }
 
+        sectionTitle(L("حفظ المهام", "Keep your tasks"))
+        optionRow("💾 " + L("احفظ نسخة من مهامك", "Save a backup"), null) {
+            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "application/json"
+                putExtra(Intent.EXTRA_TITLE, "talb-sanawy-backup-$today.json")
+            }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, reqBackupSave)
+            } catch (e: ActivityNotFoundException) { }
+        }
+        optionRow("📂 " + L("رجّع نسخة محفوظة", "Restore a backup"), null) {
+            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(i, reqBackupLoad)
+            } catch (e: ActivityNotFoundException) { }
+        }
+        content.addView(label(L(
+            "النسخ الجديدة بتتسطّب فوق القديمة ومهامك بتفضل زي ما هي. النسخة الاحتياطية للاحتياط لو مسحت التطبيق أو غيّرت الموبايل.",
+            "New versions install over the old one and keep your tasks. A backup is for when you uninstall or change phones."
+        ), 12f, sub).apply { setPadding(dp(4), dp(6), dp(4), 0) })
+
         sectionTitle(L("التنبيهات", "Notifications"))
         optionRow(L("صوت التذكير", "Reminder sound"), AppSettings.soundName(this, AppSettings.reminderSound(this), false)) { reminderSoundMenu() }
         optionRow(L("صوت المنبه", "Alarm sound"), AppSettings.soundName(this, AppSettings.alarmSound(this), true)) { alarmSoundMenu() }
@@ -1664,6 +1693,31 @@ class MainActivity : Activity() {
                     else AppSettings.setAlarmSound(this, uri.toString())
                 }
                 render()
+            }
+            reqBackupSave -> {
+                val uri = data.data ?: return
+                try {
+                    commitTaskEdits(); save()
+                    Backup.export(this, uri)
+                    Toast.makeText(this, L("اتحفظت النسخة ✔", "Backup saved ✔"), Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, L("مقدرتش أحفظ النسخة", "Couldn't save the backup"), Toast.LENGTH_LONG).show()
+                }
+            }
+            reqBackupLoad -> {
+                val uri = data.data ?: return
+                val ok = try { Backup.import(this, uri) } catch (e: Exception) { false }
+                if (ok) {
+                    Lang.load(this)
+                    Reminders.resetChannels(this)
+                    tasks = Daily.ensure(this)
+                    cats = store.loadCats()
+                    appts = Appointments.load(this)
+                    Toast.makeText(this, L("رجعت مهامك ✔", "Tasks restored ✔"), Toast.LENGTH_LONG).show()
+                    recreate()
+                } else {
+                    Toast.makeText(this, L("الملف ده مش نسخة من التطبيق", "That file isn't a backup from this app"), Toast.LENGTH_LONG).show()
+                }
             }
             reqVoice -> {
                 val said = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return

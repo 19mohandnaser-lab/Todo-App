@@ -31,6 +31,10 @@ object AppSettings {
     fun azkar(ctx: Context): Boolean = prefs(ctx).getBoolean("azkar", true)
     fun setAzkar(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("azkar", on).apply()
 
+    /** Prayer notifications also say "الله أكبر" out loud. */
+    fun adhanVoice(ctx: Context): Boolean = prefs(ctx).getBoolean("adhanVoice", true)
+    fun setAdhanVoice(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("adhanVoice", on).apply()
+
     fun kahf(ctx: Context): Boolean = prefs(ctx).getBoolean("kahf", true)
     fun setKahf(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("kahf", on).apply()
 

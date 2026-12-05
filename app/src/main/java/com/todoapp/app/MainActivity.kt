@@ -1201,6 +1201,12 @@ class MainActivity : Activity() {
         }
 
         sectionTitle(L("الصلاة", "Prayer"))
+        optionRow("🔊 " + L("صوت الأذان (الله أكبر)", "Adhan voice (Allahu Akbar)"), onOff(AppSettings.adhanVoice(this))) {
+            val on = !AppSettings.adhanVoice(this)
+            AppSettings.setAdhanVoice(this, on)
+            if (on) AdhanVoice.play(this, null) // let them hear it
+            render()
+        }
         optionRow(L("رسمة الصلاة", "Prayer drawing"), poseName(AppSettings.prayerPose(this))) { posePicker() }
         optionRow(L("أذكار الصباح والمسا", "Morning and evening azkar"), onOff(AppSettings.azkar(this))) {
             AppSettings.setAzkar(this, !AppSettings.azkar(this)); tasks = Daily.ensure(this); render()

@@ -35,6 +35,7 @@ object Reminders {
 
     private fun reminderChannelId(ctx: Context) = "rem_" + AppSettings.channelVersion(ctx)
     private fun alarmChannelId(ctx: Context) = "alarm_" + AppSettings.channelVersion(ctx)
+    private const val PRAYER_CHANNEL = "prayer_1" // silent: the voice is played by AdhanVoice
 
     fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -59,6 +60,13 @@ object Reminders {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
             )
+            ch.enableVibration(true)
+            nm.createNotificationChannel(ch)
+        }
+
+        if (nm.getNotificationChannel(PRAYER_CHANNEL) == null) {
+            val ch = NotificationChannel(PRAYER_CHANNEL, Lang.t("مواعيد الصلاة", "Prayer times"), NotificationManager.IMPORTANCE_HIGH)
+            ch.setSound(null, null)
             ch.enableVibration(true)
             nm.createNotificationChannel(ch)
         }
@@ -231,6 +239,26 @@ object Reminders {
         post(ctx, code, b.build())
     }
 
+    /** Prayer time: text notification, plus "الله أكبر" out loud if turned on in settings. */
+    @Suppress("DEPRECATION")
+    fun notifyPrayer(ctx: Context, id: String, key: String) {
+        ensureChannel(ctx)
+        val name = Lang.t(
+            when (key) {
+                "fajr" -> "الفجر"; "dhuhr" -> "الظهر"; "asr" -> "العصر"; "maghrib" -> "المغرب"; else -> "العشاء"
+            },
+            Prayer.name(key)
+        )
+        val b = builder(ctx, PRAYER_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("🕌 " + Lang.t("صلاة $name", "$name prayer"))
+            .setContentText(Lang.t("حان الآن وقت أذان $name", "It's time for $name prayer"))
+            .setContentIntent(openApp(ctx))
+            .setAutoCancel(true)
+        if (Build.VERSION.SDK_INT < 26) b.setDefaults(Notification.DEFAULT_VIBRATE)
+        post(ctx, id.hashCode(), b.build())
+    }
+
     /** Rings like an alarm clock until stopped or snoozed. */
     @Suppress("DEPRECATION")
     fun ringAlarm(ctx: Context, id: String, title: String) {
@@ -288,8 +316,10 @@ class ReminderReceiver : BroadcastReceiver() {
                 if (task.done) return
                 val name = task.displayTitle()
                 if (task.alarm) Reminders.ringAlarm(ctx, id, name)
-                else if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers)
-                    Reminders.notify(ctx, id.hashCode(), Lang.t("🕌 حان وقت الصلاة", "🕌 Prayer time"), name, snoozeId = id)
+                else if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers) {
+                    Reminders.notifyPrayer(ctx, id, task.fixedKey!!)
+                    if (AppSettings.adhanVoice(ctx)) AdhanVoice.play(ctx, goAsync())
+                }
                 else {
                     val (t, text) = Cheer.task(name)
                     Reminders.notify(ctx, id.hashCode(), t, text, snoozeId = id)

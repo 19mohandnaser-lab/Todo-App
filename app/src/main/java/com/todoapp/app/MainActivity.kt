@@ -1550,6 +1550,24 @@ class MainActivity : Activity() {
             if (on && dl != null) Reminders.scheduleDeadlineWarning(this, today, dl) else Reminders.cancelDeadlineWarning(this)
             render()
         }
+        val ch = AppSettings.cheerHours(this)
+        optionRow("💬 " + L("رسائل تشجيعية", "Encouraging messages"),
+            if (ch == 0) L("مقفولة", "Off") else L("كل $ch ساعة", "Every $ch h")) {
+            val opts = listOf(0, 1, 2, 3, 4, 6)
+            AlertDialog.Builder(this)
+                .setTitle(L("تتكرر كل قد إيه؟", "How often?"))
+                .setItems(opts.map { if (it == 0) L("مقفولة", "Off") else if (it == 1) L("كل ساعة", "Every hour") else L("كل $it ساعات", "Every $it hours") }.toTypedArray()) { _, w ->
+                    AppSettings.setCheerHours(this, opts[w]); Reminders.scheduleCheer(this); render()
+                }.show()
+        }
+        if (ch > 0) {
+            optionRow(L("الرسائل من الساعة", "Messages from"), Days.timeLabel(AppSettings.cheerFrom(this))) {
+                pickTime(L("تبدأ من الساعة", "Start at"), AppSettings.cheerFrom(this)) { AppSettings.setCheerFrom(this, it); Reminders.scheduleCheer(this); render() }
+            }
+            optionRow(L("لحد الساعة", "Until"), Days.timeLabel(AppSettings.cheerTo(this))) {
+                pickTime(L("تقف الساعة", "Stop at"), AppSettings.cheerTo(this)) { AppSettings.setCheerTo(this, it); Reminders.scheduleCheer(this); render() }
+            }
+        }
         optionRow(L("ملخص الصبح", "Morning summary"), onOff(AppSettings.morningOn(this))) {
             AppSettings.setMorningOn(this, !AppSettings.morningOn(this)); Reminders.scheduleMorning(this); render()
         }

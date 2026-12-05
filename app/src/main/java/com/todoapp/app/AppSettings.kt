@@ -42,6 +42,14 @@ object AppSettings {
     fun adhanFull(ctx: Context): Boolean = prefs(ctx).getBoolean("adhanFull", false)
     fun setAdhanFull(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("adhanFull", on).apply()
 
+    /** Encouraging messages: every N hours (0 = off), only between cheerFrom and cheerTo. */
+    fun cheerHours(ctx: Context): Int = prefs(ctx).getInt("cheerHours", 0)
+    fun setCheerHours(ctx: Context, v: Int) = prefs(ctx).edit().putInt("cheerHours", v).apply()
+    fun cheerFrom(ctx: Context): Int = prefs(ctx).getInt("cheerFrom", 9 * 60)
+    fun setCheerFrom(ctx: Context, v: Int) = prefs(ctx).edit().putInt("cheerFrom", v).apply()
+    fun cheerTo(ctx: Context): Int = prefs(ctx).getInt("cheerTo", 23 * 60)
+    fun setCheerTo(ctx: Context, v: Int) = prefs(ctx).edit().putInt("cheerTo", v).apply()
+
     fun kahf(ctx: Context): Boolean = prefs(ctx).getBoolean("kahf", true)
     fun setKahf(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("kahf", on).apply()
 

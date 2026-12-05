@@ -105,6 +105,35 @@ object Reminders {
     }
 
     const val ACTION_TEST = "com.todoapp.app.TEST"
+    const val ACTION_CHEER = "com.todoapp.app.CHEER"
+
+    /** Keeps the encouraging messages going without pushing the next one later every time the app opens. */
+    fun scheduleCheerIfMissing(ctx: Context) {
+        val i = Intent(ctx, ReminderReceiver::class.java).apply { action = ACTION_CHEER }
+        val exists = PendingIntent.getBroadcast(ctx, 770007, i, PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE) != null
+        if (!exists) scheduleCheer(ctx)
+    }
+
+    /** Next encouraging message, every N hours within the chosen hours of the day. */
+    fun scheduleCheer(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = simple(ctx, ACTION_CHEER, 770007)
+        am.cancel(pi)
+        val hours = AppSettings.cheerHours(ctx)
+        if (hours <= 0) return
+        val from = AppSettings.cheerFrom(ctx)
+        val to = AppSettings.cheerTo(ctx)
+        var at = System.currentTimeMillis() + hours * 3_600_000L
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = at }
+        val minute = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val inside = if (from <= to) minute in from..to else (minute >= from || minute <= to)
+        if (!inside) {
+            val day = Days.of(cal)
+            val startToday = Days.millis(day, from)
+            at = if (startToday > at) startToday else Days.millis(Days.offset(day, 1), from)
+        }
+        setAlarm(ctx, at, pi)
+    }
 
     /** Sends a test notification in one minute, so you can close the app and check it arrives. */
     fun scheduleTest(ctx: Context) {
@@ -363,6 +392,13 @@ class ReminderReceiver : BroadcastReceiver() {
                 Appointments.scheduleAll(ctx)
             }
             Reminders.ACTION_TIMER -> StudyTimer.onPhaseEnd(ctx)
+            Reminders.ACTION_CHEER -> {
+                val today = Days.today()
+                val open = TaskStore(ctx).load().filter { it.day == today && !it.done && it.fixedKey == null }
+                val (t, text) = if (open.isNotEmpty()) Cheer.task(open.random().title) else Cheer.general()
+                Reminders.notify(ctx, 770013, t, text)
+                Reminders.scheduleCheer(ctx)
+            }
             Reminders.ACTION_TEST -> Reminders.notify(
                 ctx, 770012, Lang.t("✅ الإشعارات شغالة", "✅ Notifications work"),
                 Lang.t("الإشعار ده وصلك والتطبيق مقفول، يبقى كله تمام 👌", "This arrived with the app closed, all good 👌")

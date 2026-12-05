@@ -38,6 +38,21 @@ object Cheer {
                 "«$title» الساعة $time، " + pick(listOf("يلا جهّز نفسك 👌", "قوم اتحرك عشان متتأخرش 🚶", "إنت جاهز 💪"))
         else (if (special) "⭐ " else "📅 ") + "In $before minutes" to "$title at $time. Get ready 👌"
 
+    /** For the repeating encouragement when no task is waiting. */
+    fun general(): Pair<String, String> =
+        if (Lang.isArabic) pick(listOf(
+            "💪 كمّل يا بطل" to "كل خطوة صغيرة النهارده بتقرّبك من اللي عايزه",
+            "🌟 إنت ماشي صح" to "شوية تعب النهارده وراحة بكرة",
+            "📚 ثانية واحدة" to "اشرب مية، خد نفس، وارجع ركّز",
+            "🔥 متستسلمش" to "اللي بيكمّل هو اللي بيوصل",
+            "🎯 ركّز في هدفك" to "إنت أقرب مما إنت فاكر",
+            "👏 فخور بيك" to "مجهودك مش بيضيع، كمّل"
+        ))
+        else pick(listOf(
+            "💪 Keep going" to "Every small step today counts",
+            "🎯 Stay focused" to "You're closer than you think"
+        ))
+
     fun morningTitle(): String =
         if (Lang.isArabic) pick(listOf("☀️ صباح الفل", "☀️ صباح الخير يا بطل", "☀️ يوم جديد، يلا بينا"))
         else "☀️ Good morning"

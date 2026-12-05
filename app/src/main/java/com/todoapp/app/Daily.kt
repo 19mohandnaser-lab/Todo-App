@@ -91,6 +91,7 @@ object Daily {
         Reminders.rescheduleAll(ctx, tasks)
         Reminders.scheduleDaily(ctx)
         Reminders.scheduleMorning(ctx)
+        Reminders.scheduleCheerIfMissing(ctx)
         Appointments.scheduleAll(ctx)
         return tasks
     }

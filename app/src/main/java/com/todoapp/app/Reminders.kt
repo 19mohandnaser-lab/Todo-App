@@ -8,13 +8,14 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
 import android.os.Build
 
-/** Sets and cancels the phone alarms that show reminder notifications. */
+/** Sets and cancels the phone alarms that show reminders, and shows the notifications. */
 object Reminders {
-    const val CHANNEL = "reminders"
     const val ACTION_REMIND = "com.todoapp.app.REMIND"
     const val ACTION_SNOOZE = "com.todoapp.app.SNOOZE"
+    const val ACTION_STOP = "com.todoapp.app.STOP"
     const val ACTION_DEADLINE = "com.todoapp.app.DEADLINE"
     const val EXTRA_ID = "id"
     const val EXTRA_TITLE = "title"
@@ -22,16 +23,51 @@ object Reminders {
     const val WARN_BEFORE_MINUTES = 30
     private const val DEADLINE_CODE = 770001
 
+    // ---------- Channels (one for normal reminders, one that rings like an alarm) ----------
+
+    private fun reminderChannelId(ctx: Context) = "rem_" + AppSettings.channelVersion(ctx)
+    private fun alarmChannelId(ctx: Context) = "alarm_" + AppSettings.channelVersion(ctx)
+
     fun ensureChannel(ctx: Context) {
-        if (Build.VERSION.SDK_INT >= 26) {
-            val nm = ctx.getSystemService(NotificationManager::class.java)
-            if (nm.getNotificationChannel(CHANNEL) == null) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, Lang.t("تذكير المهام", "Task reminders"), NotificationManager.IMPORTANCE_HIGH)
-                )
-            }
+        if (Build.VERSION.SDK_INT < 26) return
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+
+        val remId = reminderChannelId(ctx)
+        if (nm.getNotificationChannel(remId) == null) {
+            val ch = NotificationChannel(remId, Lang.t("تذكير المهام", "Task reminders"), NotificationManager.IMPORTANCE_HIGH)
+            val uri = AppSettings.reminderUri(ctx)
+            if (uri == null) ch.setSound(null, null)
+            else ch.setSound(uri, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+            nm.createNotificationChannel(ch)
+        }
+
+        val alarmId = alarmChannelId(ctx)
+        if (nm.getNotificationChannel(alarmId) == null) {
+            val ch = NotificationChannel(alarmId, Lang.t("منبه المهام", "Task alarms"), NotificationManager.IMPORTANCE_HIGH)
+            ch.setSound(
+                AppSettings.alarmUri(ctx),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            ch.enableVibration(true)
+            nm.createNotificationChannel(ch)
         }
     }
+
+    /** Called when a sound changes: drop the old channels and make new ones. */
+    fun resetChannels(ctx: Context) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(NotificationManager::class.java)
+            nm.deleteNotificationChannel(reminderChannelId(ctx))
+            nm.deleteNotificationChannel(alarmChannelId(ctx))
+        }
+        AppSettings.bumpChannelVersion(ctx)
+        ensureChannel(ctx)
+    }
+
+    // ---------- Scheduling ----------
 
     private fun setAlarm(ctx: Context, at: Long, pi: PendingIntent) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -40,15 +76,13 @@ object Reminders {
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
-    private fun taskIntent(ctx: Context, action: String, id: String, title: String, code: Int): PendingIntent {
+    fun broadcast(ctx: Context, action: String, id: String, title: String, code: Int): PendingIntent {
         val i = Intent(ctx, ReminderReceiver::class.java).apply {
             this.action = action
             putExtra(EXTRA_ID, id)
             putExtra(EXTRA_TITLE, title)
         }
-        return PendingIntent.getBroadcast(
-            ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        return PendingIntent.getBroadcast(ctx, code, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     fun schedule(ctx: Context, t: Task) {
@@ -57,30 +91,43 @@ object Reminders {
         if (t.done != null) return
         val at = Days.millis(t.day, min)
         if (at <= System.currentTimeMillis()) return
-        setAlarm(ctx, at, taskIntent(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
+        setAlarm(ctx, at, broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
     }
 
     fun cancel(ctx: Context, t: Task) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        am.cancel(taskIntent(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
-        am.cancel(taskIntent(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode() + 1))
+        am.cancel(broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
+        am.cancel(broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode() + 1))
+        dismiss(ctx, t.id)
+    }
+
+    fun dismiss(ctx: Context, id: String) {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(t.id.hashCode())
+        nm.cancel(id.hashCode())
     }
 
     fun snooze(ctx: Context, id: String, title: String) {
+        dismiss(ctx, id)
         val at = System.currentTimeMillis() + SNOOZE_MINUTES * 60_000L
-        setAlarm(ctx, at, taskIntent(ctx, ACTION_REMIND, id, title, id.hashCode() + 1))
+        setAlarm(ctx, at, broadcast(ctx, ACTION_REMIND, id, title, id.hashCode() + 1))
+    }
+
+    private fun deadlineIntent(ctx: Context): PendingIntent {
+        val i = Intent(ctx, ReminderReceiver::class.java).apply { action = ACTION_DEADLINE }
+        return PendingIntent.getBroadcast(ctx, DEADLINE_CODE, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
     /** Warns some minutes before today's shared deadline if tasks are left. */
     fun scheduleDeadlineWarning(ctx: Context, day: String, deadlineMin: Int) {
-        val i = Intent(ctx, ReminderReceiver::class.java).apply { action = ACTION_DEADLINE }
-        val pi = PendingIntent.getBroadcast(
-            ctx, DEADLINE_CODE, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        cancelDeadlineWarning(ctx)
+        if (!AppSettings.deadlineWarning(ctx)) return
         val at = Days.millis(day, deadlineMin) - WARN_BEFORE_MINUTES * 60_000L
-        if (at > System.currentTimeMillis()) setAlarm(ctx, at, pi)
+        if (at > System.currentTimeMillis()) setAlarm(ctx, at, deadlineIntent(ctx))
+    }
+
+    fun cancelDeadlineWarning(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.cancel(deadlineIntent(ctx))
     }
 
     /** After a restart or a new day: set every alarm again. */
@@ -91,54 +138,115 @@ object Reminders {
         store.dayDeadline(today)?.let { scheduleDeadlineWarning(ctx, today, it) }
     }
 
+    // ---------- Notifications ----------
+
+    private fun openApp(ctx: Context) = PendingIntent.getActivity(
+        ctx, 0, Intent(ctx, MainActivity::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    @Suppress("DEPRECATION")
+    private fun builder(ctx: Context, channel: String): Notification.Builder =
+        if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, channel)
+        else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
+
+    @Suppress("DEPRECATION")
+    private fun action(icon: Int, text: String, pi: PendingIntent) =
+        Notification.Action.Builder(icon, text, pi).build()
+
+    private fun post(ctx: Context, code: Int, n: Notification) {
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        try { nm.notify(code, n) } catch (e: SecurityException) { }
+    }
+
+    /** Normal reminder, with the sound chosen in settings. */
+    @Suppress("DEPRECATION")
     fun notify(ctx: Context, code: Int, title: String, text: String, snoozeId: String? = null) {
         ensureChannel(ctx)
-        val open = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        @Suppress("DEPRECATION")
-        val b = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(ctx, CHANNEL)
-                else Notification.Builder(ctx).setPriority(Notification.PRIORITY_HIGH)
-        b.setSmallIcon(android.R.drawable.ic_popup_reminder)
+        val b = builder(ctx, reminderChannelId(ctx))
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
-            .setContentIntent(open)
+            .setContentIntent(openApp(ctx))
             .setAutoCancel(true)
-            .setDefaults(Notification.DEFAULT_ALL)
-        if (snoozeId != null) {
-            val snooze = taskIntent(ctx, ACTION_SNOOZE, snoozeId, text, snoozeId.hashCode() + 2)
-            @Suppress("DEPRECATION")
-            b.addAction(Notification.Action.Builder(
-                android.R.drawable.ic_lock_idle_alarm, Lang.t("فكّرني كمان $SNOOZE_MINUTES دقايق", "Remind me in $SNOOZE_MINUTES min"), snooze
-            ).build())
+        if (Build.VERSION.SDK_INT < 26) {
+            b.setDefaults(Notification.DEFAULT_VIBRATE)
+            AppSettings.reminderUri(ctx)?.let { b.setSound(it) }
         }
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        try { nm.notify(code, b.build()) } catch (e: SecurityException) { }
+        if (snoozeId != null) {
+            b.addAction(action(
+                android.R.drawable.ic_lock_idle_alarm,
+                Lang.t("فكّرني كمان $SNOOZE_MINUTES دقايق", "Remind me in $SNOOZE_MINUTES min"),
+                broadcast(ctx, ACTION_SNOOZE, snoozeId, text, snoozeId.hashCode() + 2)
+            ))
+        }
+        post(ctx, code, b.build())
+    }
+
+    /** Rings like an alarm clock until stopped or snoozed. */
+    @Suppress("DEPRECATION")
+    fun ringAlarm(ctx: Context, id: String, title: String) {
+        ensureChannel(ctx)
+        val full = PendingIntent.getActivity(
+            ctx, id.hashCode() + 3,
+            Intent(ctx, AlarmActivity::class.java).apply {
+                putExtra(EXTRA_ID, id)
+                putExtra(EXTRA_TITLE, title)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val b = builder(ctx, alarmChannelId(ctx))
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle(Lang.t("🔔 منبه", "🔔 Alarm"))
+            .setContentText(title)
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setContentIntent(full)
+            .setFullScreenIntent(full, true)
+            .setOngoing(true)
+            .addAction(action(
+                android.R.drawable.ic_menu_close_clear_cancel, Lang.t("إيقاف", "Stop"),
+                broadcast(ctx, ACTION_STOP, id, title, id.hashCode() + 4)
+            ))
+            .addAction(action(
+                android.R.drawable.ic_lock_idle_alarm,
+                Lang.t("كمان $SNOOZE_MINUTES دقايق", "$SNOOZE_MINUTES more min"),
+                broadcast(ctx, ACTION_SNOOZE, id, title, id.hashCode() + 2)
+            ))
+        if (Build.VERSION.SDK_INT < 26) {
+            b.setSound(AppSettings.alarmUri(ctx), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+            b.setDefaults(Notification.DEFAULT_VIBRATE)
+        }
+        val n = b.build()
+        n.flags = n.flags or Notification.FLAG_INSISTENT // keep ringing
+        post(ctx, id.hashCode(), n)
     }
 }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Lang.load(ctx)
+        val id = intent.getStringExtra(Reminders.EXTRA_ID)
+        val title = intent.getStringExtra(Reminders.EXTRA_TITLE)
         when (intent.action) {
             Reminders.ACTION_REMIND -> {
-                val id = intent.getStringExtra(Reminders.EXTRA_ID) ?: return
-                val title = intent.getStringExtra(Reminders.EXTRA_TITLE) ?: return
+                if (id == null) return
                 // Skip if the task was marked or deleted in the meantime.
                 val task = TaskStore(ctx).load().firstOrNull { it.id == id } ?: return
                 if (task.done != null) return
-                Reminders.notify(ctx, id.hashCode(), Lang.t("⏰ تذكير", "⏰ Reminder"), title, snoozeId = id)
+                if (task.alarm) Reminders.ringAlarm(ctx, id, task.title)
+                else Reminders.notify(ctx, id.hashCode(), Lang.t("⏰ تذكير", "⏰ Reminder"), task.title, snoozeId = id)
             }
             Reminders.ACTION_SNOOZE -> {
-                val id = intent.getStringExtra(Reminders.EXTRA_ID) ?: return
-                val title = intent.getStringExtra(Reminders.EXTRA_TITLE) ?: return
-                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                nm.cancel(id.hashCode())
+                if (id == null || title == null) return
                 Reminders.snooze(ctx, id, title)
             }
+            Reminders.ACTION_STOP -> {
+                if (id != null) Reminders.dismiss(ctx, id)
+            }
             Reminders.ACTION_DEADLINE -> {
+                if (!AppSettings.deadlineWarning(ctx)) return
                 val store = TaskStore(ctx)
                 val today = Days.today()
                 val left = store.load().count { it.day == today && it.done != true && it.deadlineMin == null }

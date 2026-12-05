@@ -21,6 +21,7 @@ class Task(
     var repeat: Repeat = Repeat.NONE,
     var seriesId: String = UUID.randomUUID().toString(),
     var done: Boolean? = null,
+    var alarm: Boolean = false,       // ring like an alarm clock
     val createdAt: Long = System.currentTimeMillis()
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -31,12 +32,13 @@ class Task(
         put("seriesId", seriesId)
         put("done", when (done) { true -> 1; false -> 0; null -> -1 })
         put("createdAt", createdAt)
+        put("alarm", alarm)
     }
 
     /** A fresh copy of this task for another day (not marked yet). */
     fun copyFor(newDay: String) = Task(
         title = title, day = newDay, reminderMin = reminderMin, deadlineMin = deadlineMin,
-        important = important, repeat = repeat, seriesId = seriesId
+        important = important, repeat = repeat, seriesId = seriesId, alarm = alarm
     )
 
     companion object {
@@ -50,7 +52,8 @@ class Task(
             repeat = runCatching { Repeat.valueOf(o.optString("repeat", "NONE")) }.getOrDefault(Repeat.NONE),
             seriesId = o.optString("seriesId", o.getString("id")),
             done = when (o.optInt("done", -1)) { 1 -> true; 0 -> false; else -> null },
-            createdAt = o.optLong("createdAt", 0L)
+            createdAt = o.optLong("createdAt", 0L),
+            alarm = o.optBoolean("alarm", false)
         )
     }
 }

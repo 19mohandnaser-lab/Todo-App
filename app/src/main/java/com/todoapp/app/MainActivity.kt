@@ -13,6 +13,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -23,6 +25,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -43,6 +46,8 @@ class MainActivity : Activity() {
     private val reqVoice = 11
     private val reqImage = 12
     private val reqNotify = 13
+    private val reqReminderSound = 14
+    private val reqAlarmSound = 15
 
     private lateinit var store: TaskStore
     private var tasks: MutableList<Task> = mutableListOf()
@@ -352,7 +357,7 @@ class MainActivity : Activity() {
             if (t.done == true) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
         })
         val info = mutableListOf<String>()
-        t.reminderMin?.let { info.add("⏰ " + Days.timeLabel(it)) }
+        t.reminderMin?.let { info.add((if (t.alarm) "🔔 " else "⏰ ") + Days.timeLabel(it)) }
         t.deadlineMin?.let { info.add(L("ديدلاين ", "Due ") + Days.timeLabel(it)) }
         when (t.repeat) {
             Repeat.DAILY -> info.add(L("كل يوم", "Daily"))
@@ -393,15 +398,78 @@ class MainActivity : Activity() {
         val items = arrayOf(
             L("خطط ليوم تاني", "Plan another day"),
             L("الخلفية", "Background"),
-            L("اللغة", "Language")
+            L("اللغة", "Language"),
+            L("الإعدادات", "Settings")
         )
         AlertDialog.Builder(this).setItems(items) { _, which ->
             when (which) {
                 0 -> pickDay()
                 1 -> backgroundMenu()
                 2 -> languageMenu()
+                3 -> settingsMenu()
             }
         }.show()
+    }
+
+    // ---------------- Settings ----------------
+
+    private fun settingsMenu() {
+        val warnOn = AppSettings.deadlineWarning(this)
+        val items = arrayOf(
+            L("صوت التذكير: ", "Reminder sound: ") + AppSettings.soundName(this, AppSettings.reminderSound(this), false),
+            L("صوت المنبه: ", "Alarm sound: ") + AppSettings.soundName(this, AppSettings.alarmSound(this), true),
+            L("تنبيه قبل الديدلاين: ", "Warning before deadline: ") + if (warnOn) L("شغال", "On") else L("مقفول", "Off")
+        )
+        AlertDialog.Builder(this)
+            .setTitle(L("الإعدادات", "Settings"))
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> AlertDialog.Builder(this).setItems(arrayOf(
+                        L("الصوت العادي", "Default sound"),
+                        L("اختار من أصوات الموبايل", "Choose from phone sounds"),
+                        L("صامت", "Silent")
+                    )) { _, w ->
+                        when (w) {
+                            0 -> { AppSettings.setReminderSound(this, AppSettings.DEFAULT); settingsMenu() }
+                            1 -> pickSound(reqReminderSound, RingtoneManager.TYPE_NOTIFICATION, AppSettings.reminderSound(this))
+                            2 -> { AppSettings.setReminderSound(this, AppSettings.SILENT); settingsMenu() }
+                        }
+                    }.show()
+                    1 -> AlertDialog.Builder(this).setItems(arrayOf(
+                        L("صوت المنبه العادي", "Default alarm sound"),
+                        L("اختار من أصوات الموبايل", "Choose from phone sounds")
+                    )) { _, w ->
+                        if (w == 0) { AppSettings.setAlarmSound(this, AppSettings.DEFAULT); settingsMenu() }
+                        else pickSound(reqAlarmSound, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE, AppSettings.alarmSound(this))
+                    }.show()
+                    2 -> {
+                        AppSettings.setDeadlineWarning(this, !warnOn)
+                        val dl = store.dayDeadline(today)
+                        if (!warnOn && dl != null) Reminders.scheduleDeadlineWarning(this, today, dl)
+                        else Reminders.cancelDeadlineWarning(this)
+                        settingsMenu()
+                    }
+                }
+            }
+            .setNegativeButton(L("قفل", "Close"), null)
+            .show()
+    }
+
+    private fun pickSound(req: Int, type: Int, current: String) {
+        val i = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, type)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, false)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            if (current != AppSettings.DEFAULT && current != AppSettings.SILENT) {
+                putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, Uri.parse(current))
+            }
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, req)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, L("مش لاقي أصوات", "No sound picker found"), Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun pickDay() {
@@ -484,6 +552,19 @@ class MainActivity : Activity() {
         }
         box.addView(reminderBtn)
 
+        val alarmBox = CheckBox(this).apply {
+            text = L("🔔 يرن زي المنبه", "🔔 Ring like an alarm")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            isChecked = existing?.alarm ?: false
+            setOnCheckedChangeListener { _, checked ->
+                // An alarm needs a time: ask for one right away.
+                if (checked && reminder == null) {
+                    pickTime(L("وقت المنبه", "Alarm time"), null) { reminder = it; showReminder() }
+                }
+            }
+        }
+        box.addView(alarmBox)
+
         val deadlineBtn = label("", 15f, accent).apply { setPadding(0, dp(8), 0, dp(8)) }
         fun showDeadline() {
             val d = ownDeadline
@@ -547,6 +628,7 @@ class MainActivity : Activity() {
                 t.title = title
                 t.reminderMin = reminder
                 t.deadlineMin = ownDeadline
+                t.alarm = alarmBox.isChecked && reminder != null
                 t.repeat = radioIds[group.checkedRadioButtonId] ?: Repeat.NONE
                 save()
                 Reminders.schedule(this, t)
@@ -666,6 +748,15 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
+            reqReminderSound, reqAlarmSound -> {
+                @Suppress("DEPRECATION")
+                val uri = data.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+                if (uri != null) {
+                    if (requestCode == reqReminderSound) AppSettings.setReminderSound(this, uri.toString())
+                    else AppSettings.setAlarmSound(this, uri.toString())
+                }
+                settingsMenu()
+            }
             reqVoice -> {
                 val said = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: return
                 voiceTarget?.let { et ->

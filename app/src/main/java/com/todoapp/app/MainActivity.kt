@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private var today: String = Days.today()
     private var viewDay: String = today
 
+    private lateinit var rootFrame: FrameLayout
     private lateinit var bgImage: ImageView
     private lateinit var scroll: ScrollView
     private lateinit var content: LinearLayout
@@ -309,6 +310,7 @@ class MainActivity : Activity() {
 
     private fun buildScreen(): View {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        rootFrame = root
         bgImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         root.addView(bgImage, FrameLayout.LayoutParams(-1, -1))
 
@@ -851,7 +853,28 @@ class MainActivity : Activity() {
     private fun toggle(t: Task) {
         t.done = !t.done
         if (t.done) Reminders.cancel(this, t) else Reminders.schedule(this, t)
-        save(); render(); maybeAskEndOfDay()
+        save(); render()
+        val sectionDone = t.done && tasks.filter { it.day == t.day && it.catId == t.catId }.all { it.done }
+        if (sectionDone) cheer() else maybeAskEndOfDay()
+    }
+
+    /** A small, short "well done" in the middle of the screen when a whole section is finished. */
+    private fun cheer() {
+        val words = if (Lang.isArabic) listOf("عاش 💪", "جامد 👏", "عاش يا بطل ✨", "تمام كده 👌")
+                    else listOf("Nice 💪", "Well done 👏", "Great ✨")
+        val v = label(words.random(), 26f, white, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(28), dp(16), dp(28), dp(16))
+            background = rounded(Color.argb(235, 32, 33, 36), radius = 24)
+            alpha = 0f; scaleX = 0.85f; scaleY = 0.85f
+        }
+        rootFrame.addView(v, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).withEndAction {
+            v.animate().alpha(0f).setStartDelay(1100).setDuration(350).withEndAction {
+                rootFrame.removeView(v)
+                maybeAskEndOfDay()
+            }.start()
+        }.start()
     }
 
     // ---------------- Study timer ----------------

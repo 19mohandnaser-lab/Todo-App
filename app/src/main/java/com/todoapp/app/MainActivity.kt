@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private val EDIT = "edit" // one setting of a task, arg = "taskId|field"
     private val SETUP = "setup" // making sure notifications arrive with the app closed
     private val TRASH = "trash"
+    private val ARRANGE = "arrange"
     private val MEMOS = "memos"
     private val MEMO = "memo" // edit one, arg = id or "new"
 
@@ -557,6 +558,7 @@ class MainActivity : Activity() {
             SETUP -> renderSetup()
             TRASH -> renderTrash()
             MEMOS -> renderMemos()
+            ARRANGE -> renderArrange()
             MEMO -> renderMemoEditor(screen.arg ?: "new")
             STATS -> renderStats()
             SETTINGS -> renderSettings()
@@ -630,21 +632,127 @@ class MainActivity : Activity() {
         }, matchWrap(6))
         content.addView(todayCard, matchWrap(12))
 
-        // Prayer and study cards with drawings
-        content.addView(artCard(Cats.PRAYER), matchWrap(12))
-        content.addView(artCard(Cats.STUDY), matchWrap(10))
+        // Cards in the order you arranged them; wide ones take a full row, the others sit two side by side.
+        val arrangeRow = row().apply { setPadding(0, dp(14), 0, 0) }
+        arrangeRow.addView(label(L("الأقسام", "Sections"), 13f, sub), LinearLayout.LayoutParams(0, -2, 1f))
+        arrangeRow.addView(label("✥ " + L("رتّب", "Arrange"), 13f, accent).apply {
+            setPadding(dp(10), dp(4), dp(4), dp(4))
+            setOnClickListener { go(Screen(ARRANGE)) }
+        })
+        content.addView(arrangeRow)
 
-        // Custom sections: two per row
-        val custom = cats.filter { !it.fixed }.sortedBy { it.order }
-        val cells = custom.map { categoryCard(it) } + newCategoryCard()
-        cells.chunked(2).forEach { pair ->
+        val cells = orderedCats().map { c -> (if (c.fixed) artCard(c.id, c.wide) else categoryCard(c)) to c.wide } +
+            (newCategoryCard() to false)
+        var pending: View? = null
+        fun flushHalf() {
+            val p = pending ?: return
             val r = row().apply { gravity = Gravity.TOP }
-            pair.forEachIndexed { i, v ->
-                r.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i == 1) marginStart = dp(10) })
-            }
-            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
+            r.addView(p, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(10) })
             content.addView(r, matchWrap(10))
+            pending = null
         }
+        for ((v, wide) in cells) {
+            if (wide) { flushHalf(); content.addView(v, matchWrap(10)); continue }
+            val p = pending
+            if (p == null) { pending = v; continue }
+            val r = row().apply { gravity = Gravity.TOP }
+            r.addView(p, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(v, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
+            content.addView(r, matchWrap(10))
+            pending = null
+        }
+        flushHalf()
+    }
+
+    private fun orderedCats() = cats.sortedWith(compareBy<Category>({ it.order }, { !it.fixed }))
+
+    private fun moveCat(c: Category, by: Int) {
+        val list = orderedCats().toMutableList()
+        val i = list.indexOf(c)
+        val j = i + by
+        if (i < 0 || j !in list.indices) return
+        list[i] = list[j]; list[j] = c
+        list.forEachIndexed { k, cc -> cc.order = k + 1 }
+        saveCats(); render()
+    }
+
+    private fun cardMenu(c: Category) {
+        val items = mutableListOf<Pair<String, () -> Unit>>()
+        items.add(L("حرّكه لقدام", "Move earlier") to { moveCat(c, -1) })
+        items.add(L("حرّكه لورا", "Move later") to { moveCat(c, 1) })
+        items.add((if (c.wide) L("خليه نص الشاشة (جنب قسم تاني)", "Half width (side by side)") else L("خليه بعرض الشاشة", "Full width")) to {
+            c.wide = !c.wide; saveCats(); render()
+        })
+        items.add(L("رتّب كل الأقسام", "Arrange all sections") to { go(Screen(ARRANGE)) })
+        if (c.id == Cats.PRAYER) items.add(L("رسمة الصلاة", "Prayer drawing") to { posePicker() })
+        if (!c.fixed) items.add(0, L("تعديل، ديدلاين، أو مسح القسم", "Edit, deadline or delete") to { categoryMenu(c) })
+        AlertDialog.Builder(this)
+            .setTitle(c.displayName())
+            .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
+            .show()
+    }
+
+    /** Arrange the Home cards: order with arrows, and full or half width. */
+    private fun renderArrange() {
+        header(L("رتّب الأقسام", "Arrange sections"), showBack = true)
+        content.addView(label(L("حرّك الأقسام بالأسهم، واختار كل قسم ياخد عرض الشاشة ولا نصها عشان يبقى جنب قسم تاني، زي Keep.",
+            "Move sections with the arrows and choose full or half width, like Keep."), 13f, sub).apply { setPadding(0, dp(6), 0, dp(8)) })
+        val list = orderedCats()
+        list.forEachIndexed { i, c ->
+            val color = Cats.colorOf(c)
+            val r = row().apply {
+                setPadding(dp(12), dp(10), dp(8), dp(10))
+                background = rounded(tinted(color, 0.15f), withAlpha(color, 0.3f), radius = 14)
+            }
+            r.addView(label((if (c.fixed) (if (c.id == Cats.PRAYER) "🕌" else "📖") else c.icon) + "  " + c.displayName(), 15f, color, bold = true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(label(if (c.wide) "▭ " + L("كامل", "Full") else "◫ " + L("نص", "Half"), 13f, white).apply {
+                setPadding(dp(10), dp(6), dp(10), dp(6))
+                background = rounded(Color.TRANSPARENT, sub, radius = 14)
+                setOnClickListener { c.wide = !c.wide; saveCats(); render() }
+            })
+            r.addView(label("▲", 18f, if (i > 0) white else starOff).apply {
+                setPadding(dp(12), dp(4), dp(6), dp(4))
+                setOnClickListener { moveCat(c, -1) }
+            })
+            r.addView(label("▼", 18f, if (i < list.size - 1) white else starOff).apply {
+                setPadding(dp(6), dp(4), dp(6), dp(4))
+                setOnClickListener { moveCat(c, 1) }
+            })
+            content.addView(r, matchWrap(8))
+        }
+
+        // Small preview of the layout
+        sectionTitle(L("شكلها في الرئيسية", "How it looks"))
+        var half = 0
+        val preview = column()
+        var pendingName: Pair<String, Int>? = null
+        fun box(name: String, color: Int) = label(name, 12f, color, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(12), dp(6), dp(12))
+            maxLines = 1
+            background = rounded(tinted(color, 0.15f), withAlpha(color, 0.4f), radius = 10)
+        }
+        fun flush() {
+            val p = pendingName ?: return
+            val r = row(); r.addView(box(p.first, p.second), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(6) })
+            preview.addView(r, matchWrap(6)); pendingName = null
+        }
+        for (c in list) {
+            val color = Cats.colorOf(c)
+            if (c.wide) { flush(); preview.addView(box(c.displayName(), color), matchWrap(6)); continue }
+            val p = pendingName
+            if (p == null) { pendingName = c.displayName() to color; continue }
+            val r = row()
+            r.addView(box(p.first, p.second), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(box(c.displayName(), color), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
+            preview.addView(r, matchWrap(6)); pendingName = null
+            half++
+        }
+        flush()
+        content.addView(preview, matchWrap())
     }
 
     // ---------------- Appointments strip ----------------
@@ -808,7 +916,7 @@ class MainActivity : Activity() {
 
     // ---------------- Cards ----------------
 
-    private fun artCard(catId: String): View {
+    private fun artCard(catId: String, wide: Boolean = true): View {
         val c = cat(catId)!!
         val color = Cats.colorOf(c)
         val card = column().apply {
@@ -818,10 +926,10 @@ class MainActivity : Activity() {
         }
         val pose = AppSettings.prayerPose(this)
         card.addView(ConstellationView(this, if (catId == Cats.PRAYER) "prayer" else "study", pose, color), matchWrap())
-        if (catId == Cats.PRAYER) card.setOnLongClickListener { posePicker(); true }
+        card.setOnLongClickListener { cardMenu(c); true }
 
-        val footer = row().apply { setPadding(dp(14), 0, dp(14), dp(12)) }
-        footer.addView(label(c.displayName(), 16f, color, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        val footer = (if (wide) row() else column()).apply { setPadding(dp(14), 0, dp(14), dp(12)) }
+        footer.addView(label(c.displayName(), 16f, color, bold = true), if (wide) LinearLayout.LayoutParams(0, -2, 1f) else LinearLayout.LayoutParams(-2, -2))
         val inCat = tasks.filter { it.day == viewDay && it.catId == catId }
         val left = inCat.count { !it.done }
         val status = if (catId == Cats.PRAYER) {
@@ -836,7 +944,7 @@ class MainActivity : Activity() {
                     else "⏱ " + Days.minutesLabel(store.studyMinutes(viewDay)) + " · "
             t + L("فاضل $left", "$left left")
         }
-        footer.addView(label(status, 12f, sub))
+        footer.addView(label(status, 12f, sub).apply { if (!wide) maxLines = 2 })
         card.addView(footer)
         return card
     }
@@ -848,7 +956,7 @@ class MainActivity : Activity() {
             background = rounded(tinted(color), withAlpha(color, 0.25f), radius = 16)
             minimumHeight = dp(96)
             setOnClickListener { go(Screen(CAT, c.id)) }
-            setOnLongClickListener { categoryMenu(c); true }
+            setOnLongClickListener { cardMenu(c); true }
         }
         card.addView(label(c.icon + "  " + c.displayName(), 15f, color, bold = true).apply { maxLines = 1 })
         val inCat = tasks.filter { it.day == viewDay && it.catId == c.id }
@@ -1825,16 +1933,7 @@ class MainActivity : Activity() {
                 when (w) {
                     0 -> categoryDialog(c)
                     1 -> categoryDeadline(c)
-                    2, 3 -> {
-                        val list = cats.filter { !it.fixed }.sortedBy { it.order }.toMutableList()
-                        val i = list.indexOf(c)
-                        val j = if (w == 2) i - 1 else i + 1
-                        if (j in list.indices) {
-                            list[i] = list[j]; list[j] = c
-                            list.forEachIndexed { k, cc -> cc.order = k + 1 }
-                            saveCats(); render()
-                        }
-                    }
+                    2, 3 -> moveCat(c, if (w == 2) -1 else 1)
                     4 -> AlertDialog.Builder(this)
                         .setTitle(L("تمسح \"${c.name}\" وكل مهامه؟", "Delete \"${c.name}\" and all its tasks?"))
                         .setPositiveButton(L("امسح", "Delete")) { _, _ ->

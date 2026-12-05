@@ -82,7 +82,8 @@ class Category(
     var color: Int = 0,          // index into Cats.colors
     var icon: String = "📚",
     var deadlineMin: Int? = null, // every day, for this section
-    var order: Int = 0
+    var order: Int = 0,
+    var wide: Boolean = id == Cats.PRAYER || id == Cats.STUDY // full width on Home, or half
 ) {
     val fixed get() = id == Cats.PRAYER || id == Cats.STUDY
 
@@ -94,7 +95,7 @@ class Category(
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("name", name); put("color", color); put("icon", icon)
-        put("deadlineMin", deadlineMin ?: -1); put("order", order)
+        put("deadlineMin", deadlineMin ?: -1); put("order", order); put("wide", wide)
     }
 
     companion object {
@@ -102,7 +103,7 @@ class Category(
             id = o.getString("id"), name = o.optString("name"), color = o.optInt("color"),
             icon = o.optString("icon", "📚"), deadlineMin = o.optInt("deadlineMin", -1).takeIf { it >= 0 },
             order = o.optInt("order")
-        )
+        ).also { c -> if (o.has("wide")) c.wide = o.optBoolean("wide") }
     }
 }
 

@@ -890,10 +890,19 @@ class MainActivity : Activity() {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
                 background = rounded(tinted(color, 0.18f), radius = 14)
             }
-            s.addView(label("🔥", 22f).apply { setPadding(0, 0, dp(10), 0) })
+            val flame = FlameView(this, streak)
+            s.addView(flame, LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginEnd = dp(8) })
             val col = column()
             col.addView(label(L("$streak يوم ورا بعض", "$streak days in a row"), 16f, bold = true))
             col.addView(label(L("مصلي الخمس صلوات", "All five prayers"), 12f, sub))
+            val nextGoal = when {
+                streak < 10 -> 10; streak < 20 -> 20; streak < 40 -> 40
+                else -> (streak / 100 + 1) * 100
+            }
+            col.addView(label(
+                if (streak < 40) L("الشعلة هتنوّر أكتر عند $nextGoal يوم", "Brighter at $nextGoal days")
+                else L("لونها هيتغير عند $nextGoal يوم", "New color at $nextGoal days"),
+                11f, gold).apply { setPadding(0, dp(3), 0, 0) })
             s.addView(col)
             content.addView(s, matchWrap(10))
         } else {

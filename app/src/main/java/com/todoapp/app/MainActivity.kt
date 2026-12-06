@@ -1360,6 +1360,9 @@ class MainActivity : Activity() {
         updateTimerLabel()
         card.addView(circle, LinearLayout.LayoutParams(dp(170), dp(170)).apply { topMargin = dp(10); bottomMargin = dp(10) })
         card.addView(label(L("ذاكرت النهارده ", "Studied today ") + Days.minutesLabel(store.studyMinutes(today)), 13f, sub))
+        AppSettings.studyGoal(this).takeIf { it > 0 }?.let { g ->
+            card.addView(label("🎯 " + L("هدف الأسبوع: ${Days.minutesLabel(weekStudyMinutes())} من $g ساعة", "Week goal: ${Days.minutesLabel(weekStudyMinutes())} of $g h"), 12f, accent))
+        }
 
         if (phase == StudyTimer.IDLE) {
             card.addView(slider(L("وقت المذاكرة", "Study time"), StudyTimer.studyMin(this), StudyTimer.MAX_STUDY) {
@@ -1752,10 +1755,46 @@ class MainActivity : Activity() {
 
     // ---------------- Stats ----------------
 
+    /** Minutes studied in the last 7 days (today included). */
+    private fun weekStudyMinutes(): Int = (0..6).sumOf { store.studyMinutes(Days.offset(today, -it)) }
+
+    private fun goalCard(): View? {
+        val goal = AppSettings.studyGoal(this)
+        if (goal <= 0) return null
+        val mins = weekStudyMinutes()
+        val pct = (mins * 100 / (goal * 60)).coerceIn(0, 100)
+        val box = column().apply {
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(cardColor())
+        }
+        val top = row()
+        top.addView(label("🎯 " + L("هدف المذاكرة الأسبوعي", "Weekly study goal"), 15f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("$pct%", 14f, if (pct >= 100) green else accent, bold = true))
+        box.addView(top)
+        box.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = pct }, matchWrap(8))
+        val left = goal * 60 - mins
+        box.addView(label(
+            if (left <= 0) L("حققت هدفك! 🎉 ذاكرت ${Days.minutesLabel(mins)}", "Goal reached! 🎉 ${Days.minutesLabel(mins)}")
+            else L("ذاكرت ${Days.minutesLabel(mins)} من ${goal} ساعة، فاضل ${Days.minutesLabel(left)}",
+                   "${Days.minutesLabel(mins)} of $goal h, ${Days.minutesLabel(left)} to go"), 12f, sub).apply { setPadding(0, dp(6), 0, 0) })
+        return box
+    }
+
+    private fun goalPicker() {
+        val opts = listOf(0, 5, 10, 15, 20, 25, 30, 40)
+        val cur = AppSettings.studyGoal(this)
+        Sheet.Builder(this)
+            .setTitle(L("هدف المذاكرة في الأسبوع", "Weekly study goal"))
+            .setItems(opts.map { (if (it == cur) "✔  " else "") + if (it == 0) L("من غير هدف", "No goal") else L("$it ساعة", "$it hours") }.toTypedArray()) { _, w ->
+                AppSettings.setStudyGoal(this, opts[w]); render()
+            }.show()
+    }
+
     private fun renderStats() {
         header(L("الإحصائيات", "Stats"))
         val days = (6 downTo 0).map { Days.offset(today, -it) }
 
+        goalCard()?.let { content.addView(it, matchWrap(8)) }
         // Weekly summary: tiles, then a bar for each day of studying and of prayers.
         val weekT = tasks.filter { it.day in days }
         val studyMins = days.map { store.studyMinutes(it) }
@@ -1959,6 +1998,8 @@ class MainActivity : Activity() {
         adhanSection()
         sectionTitle(L("الصلاة", "Prayer"))
         optionRow("📍 " + L("المدينة", "City"), PrayerTimes.placeName()) { cityPicker() }
+        optionRow("🎯 " + L("هدف المذاكرة الأسبوعي", "Weekly study goal"),
+            AppSettings.studyGoal(this).let { if (it == 0) L("مفيش", "None") else L("$it ساعة", "$it h") }) { goalPicker() }
         optionRow(L("رسمة الصلاة", "Prayer drawing"), poseName(AppSettings.prayerPose(this))) { posePicker() }
         optionRow(L("أذكار الصباح والمسا", "Morning and evening azkar"), onOff(AppSettings.azkar(this))) {
             AppSettings.setAzkar(this, !AppSettings.azkar(this)); tasks = Daily.ensure(this); render()

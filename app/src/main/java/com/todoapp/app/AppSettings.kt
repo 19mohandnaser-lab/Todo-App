@@ -45,6 +45,9 @@ object AppSettings {
     /** Minutes after each prayer to ask "did you pray?" (0 = off). */
     fun trackMin(ctx: Context): Int = prefs(ctx).getInt("trackMin", 0)
     fun setTrackMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("trackMin", v).apply()
+    /** Study goal for the week, in hours (0 = none). */
+    fun studyGoal(ctx: Context): Int = prefs(ctx).getInt("studyGoal", 0)
+    fun setStudyGoal(ctx: Context, v: Int) = prefs(ctx).edit().putInt("studyGoal", v).apply()
     fun adhanAsset(ctx: Context): String = prefs(ctx).getString("adhanAsset", Adhan.DEFAULT) ?: Adhan.DEFAULT
     fun setAdhanAsset(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanAsset", v).apply()
 

@@ -16,25 +16,25 @@ class Memo(
     var day: String? = null,     // for a one-time memo
     var voice: Boolean = false,
     var on: Boolean = true,
-    var everyH: Int = 0,          // repeat every N hours (0 = no), from the chosen time until untilMin, each day
+    var everyMin: Int = 0,        // repeat every N minutes (0 = no; the smallest step is 30), from the chosen time until untilMin, each day
     var untilMin: Int = 23 * 60,
     var audio: String? = null     // a sound file chosen by the user, in files/memos
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("text", text).put("minute", minute)
         .put("daily", daily).put("day", day ?: "").put("voice", voice).put("on", on)
-        .put("everyH", everyH).put("untilMin", untilMin).put("audio", audio ?: "")
+        .put("everyMin", everyMin).put("untilMin", untilMin).put("audio", audio ?: "")
 
     /** When it fires next, or null if it won't. */
     fun nextAt(): Long? {
         if (!on) return null
         val now = System.currentTimeMillis()
         val today = Days.today()
-        return if (daily && everyH > 0) {
+        return if (daily && everyMin > 0) {
             var m = minute
             while (m <= maxOf(untilMin, minute)) {
                 val t = Days.millis(today, m)
                 if (t > now) return t
-                m += everyH * 60
+                m += everyMin
             }
             Days.millis(Days.offset(today, 1), minute)
         } else if (daily) {
@@ -50,7 +50,7 @@ class Memo(
         fun fromJson(o: JSONObject) = Memo(
             o.getString("id"), o.optString("text"), o.optInt("minute"), o.optBoolean("daily", true),
             o.optString("day").takeIf { it.isNotEmpty() }, o.optBoolean("voice"), o.optBoolean("on", true),
-            o.optInt("everyH"), o.optInt("untilMin", 23 * 60), o.optString("audio").takeIf { it.isNotEmpty() }
+            o.optInt("everyMin", o.optInt("everyH") * 60), o.optInt("untilMin", 23 * 60), o.optString("audio").takeIf { it.isNotEmpty() }
         )
     }
 }

@@ -1298,6 +1298,16 @@ class MainActivity : Activity() {
         }
     }
 
+    /** "Every half hour", "Every hour", "Every 2 hours"... */
+    private fun repeatText(min: Int): String = when {
+        min == 30 -> L("كل نص ساعة", "Every 30 min")
+        min == 60 -> L("كل ساعة", "Every hour")
+        min == 90 -> L("كل ساعة ونص", "Every 1.5 h")
+        min == 120 -> L("كل ساعتين", "Every 2 hours")
+        min % 60 == 0 -> L("كل ${min / 60} ساعات", "Every ${min / 60} hours")
+        else -> L("كل $min دقيقة", "Every $min min")
+    }
+
     private fun weekdayName(d: Int) = when (d) {
         Calendar.SATURDAY -> L("سبت", "Sat"); Calendar.SUNDAY -> L("حد", "Sun"); Calendar.MONDAY -> L("اتنين", "Mon")
         Calendar.TUESDAY -> L("تلات", "Tue"); Calendar.WEDNESDAY -> L("أربع", "Wed"); Calendar.THURSDAY -> L("خميس", "Thu")
@@ -3087,7 +3097,7 @@ class MainActivity : Activity() {
             }
             val col = column()
             col.addView(label(m.text, 15f).apply { maxLines = 3 })
-            val info = Days.timeLabel(m.minute) + " · " + (if (m.daily && m.everyH > 0) L("كل ${m.everyH} ساعة لحد ${Days.timeLabel(maxOf(m.untilMin, m.minute))}", "every ${m.everyH} h")
+            val info = Days.timeLabel(m.minute) + " · " + (if (m.daily && m.everyMin > 0) repeatText(m.everyMin) + L(" لحد ", " until ") + Days.timeLabel(maxOf(m.untilMin, m.minute))
                     else if (m.daily) L("كل يوم", "Daily") else (m.day?.let { Days.dayLabel(it) } ?: "")) +
                 (if (m.audio != null) " · 🎵" else if (m.voice) " · 🔊" else "")
             col.addView(label(info, 12f, pink).apply { setPadding(0, dp(4), 0, 0) })
@@ -3162,7 +3172,7 @@ class MainActivity : Activity() {
         content.addView(choiceCard("1️⃣", L("لا تتكرر (مرة واحدة)", "Don't repeat (once)"),
             if (!m.daily) Days.dayLabel(m.day ?: today) + L(" · دوس تاني تغيّر اليوم", " · tap again to change the day") else null, !m.daily, pink) {
             keep()
-            if (m.daily) { m.daily = false; m.everyH = 0; if (m.day == null) m.day = today; render() }
+            if (m.daily) { m.daily = false; m.everyMin = 0; if (m.day == null) m.day = today; render() }
             else {
                 val cal = Days.calendarOf(m.day ?: today)
                 val dlg = DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, mo, d ->
@@ -3172,23 +3182,22 @@ class MainActivity : Activity() {
                 Ui.skinPicker(dlg)
             }
         }, matchWrap(6))
-        content.addView(choiceCard("🔁", L("كل يوم في الميعاد ده", "Every day at this time"), null, m.daily && m.everyH == 0, pink) {
-            keep(); m.daily = true; m.everyH = 0; render()
+        content.addView(choiceCard("🔁", L("كل يوم في الميعاد ده", "Every day at this time"), null, m.daily && m.everyMin == 0, pink) {
+            keep(); m.daily = true; m.everyMin = 0; render()
         }, matchWrap(6))
-        content.addView(choiceCard("⏱", L("كل كام ساعة في اليوم", "Every few hours, each day"),
-            if (m.everyH > 0) L("كل ${m.everyH} ساعة، من ${Days.timeLabel(m.minute)} لحد ${Days.timeLabel(maxOf(m.untilMin, m.minute))}",
-                "Every ${m.everyH} h, ${Days.timeLabel(m.minute)} to ${Days.timeLabel(maxOf(m.untilMin, m.minute))}") else null,
-            m.daily && m.everyH > 0, pink) {
-            keep(); m.daily = true; if (m.everyH == 0) m.everyH = 1; render()
+        content.addView(choiceCard("⏱", L("تتكرر في اليوم (من كل نص ساعة)", "Repeats during the day (from every 30 min)"),
+            if (m.everyMin > 0) repeatText(m.everyMin) + L("، من ", ", from ") + Days.timeLabel(m.minute) + L(" لحد ", " until ") + Days.timeLabel(maxOf(m.untilMin, m.minute)) else null,
+            m.daily && m.everyMin > 0, pink) {
+            keep(); m.daily = true; if (m.everyMin == 0) m.everyMin = 30; render()
         }, matchWrap(6))
-        if (m.daily && m.everyH > 0) {
+        if (m.daily && m.everyMin > 0) {
             val chips = row()
-            listOf(1, 2, 3, 4, 6, 8).forEach { h ->
-                val on = m.everyH == h
-                chips.addView(label(if (h == 1) L("كل ساعة", "Hourly") else L("كل $h ساعات", "Every $h h"), 13f, if (on) Color.BLACK else white).apply {
+            listOf(30, 60, 90, 120, 180, 240, 360).forEach { h ->
+                val on = m.everyMin == h
+                chips.addView(label(repeatText(h), 13f, if (on) Color.BLACK else white).apply {
                     setPadding(dp(14), dp(8), dp(14), dp(8))
                     background = rounded(if (on) pink else Color.TRANSPARENT, if (on) null else sub, radius = 18)
-                    setOnClickListener { keep(); m.everyH = h; render() }
+                    setOnClickListener { keep(); m.everyMin = h; render() }
                 }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
             }
             content.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, matchWrap(8))

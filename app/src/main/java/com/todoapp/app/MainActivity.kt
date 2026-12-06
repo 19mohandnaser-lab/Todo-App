@@ -1688,6 +1688,10 @@ class MainActivity : Activity() {
     }
 
     private fun timePickerView(initial: Int, onChange: (Int) -> Unit): View {
+        var selectedTime = initial
+        val shownTime = label(Days.timeLabel(selectedTime), 22f, white, bold = true).apply {
+            gravity = Gravity.CENTER
+        }
         val button = row().apply {
             gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -1696,11 +1700,12 @@ class MainActivity : Activity() {
             isClickable = true
             isFocusable = true
             setOnClickListener {
-                pickTime(L("حدد الوقت", "Set time"), initial, onChange)
+                pickTime(L("حدد الوقت", "Set time"), selectedTime) { picked ->
+                    selectedTime = picked
+                    shownTime.text = Days.timeLabel(picked)
+                    onChange(picked)
+                }
             }
-        }
-        val shownTime = label(Days.timeLabel(initial), 22f, white, bold = true).apply {
-            gravity = Gravity.CENTER
         }
         button.addView(label("🕒", 20f), LinearLayout.LayoutParams(-2, -2).apply {
             marginEnd = dp(12)

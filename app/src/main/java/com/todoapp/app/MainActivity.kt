@@ -39,17 +39,6 @@ import java.io.File
 import java.util.Calendar
 import java.util.Locale
 
-object ListContinuerHook {
-    /** Runs [action] after the text of [field] changes. */
-    fun after(field: EditText, action: () -> Unit) {
-        field.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(e: android.text.Editable?) { action() }
-        })
-    }
-}
-
 class MainActivity : Activity() {
 
     // ---------------- Navigation ----------------

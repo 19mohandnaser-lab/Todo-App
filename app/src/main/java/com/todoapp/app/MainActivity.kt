@@ -1864,7 +1864,6 @@ class MainActivity : Activity() {
         content.addView(chart, matchWrap())
 
         sectionTitle(L("الأقسام في الأسبوع ده", "Sections this week"))
-        val weekTasks = tasks.filter { it.day in days }
         val order = listOfNotNull(cat(Cats.PRAYER), cat(Cats.STUDY)) + cats.filter { !it.fixed }.sortedBy { it.order }
         for (c in order) {
             val ct = weekTasks.filter { it.catId == c.id }

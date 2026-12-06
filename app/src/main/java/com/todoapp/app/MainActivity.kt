@@ -87,6 +87,7 @@ class MainActivity : Activity() {
     private val reqNoteImage = 19
     private val reqNotePdf = 20
     private val reqMemoAudio = 21
+    private val reqStatsExport = 22
     private var pdfFolderId: String? = null
 
     private lateinit var store: TaskStore
@@ -1966,6 +1967,51 @@ class MainActivity : Activity() {
             }
             content.addView(box, matchWrap(8))
         }
+
+        val exportBtn = label("📤 " + L("احفظ الإحصائيات", "Save these stats"), 15f, Color.BLACK, bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            background = Ui.shape(Ui.LIME, null, Ui.pill(this@MainActivity))
+        }
+        exportBtn.setOnClickListener {
+            Sheet.Builder(this)
+                .setTitle(L("احفظ الإحصائيات", "Save stats"))
+                .setItems(arrayOf("🖼 " + L("صورة (PNG)", "Image (PNG)"), "📄 PDF")) { _, w -> exportStats(w == 1, exportBtn) }
+                .show()
+        }
+        content.addView(exportBtn, matchWrap(16))
+    }
+
+    private var statsBitmap: android.graphics.Bitmap? = null
+    private var statsAsPdf = false
+
+    /** A picture of the whole stats page, ready to save as an image or a PDF. */
+    private fun captureStats(hide: View): android.graphics.Bitmap? {
+        return try {
+            hide.visibility = View.INVISIBLE
+            val bmp = android.graphics.Bitmap.createBitmap(content.width, content.height, android.graphics.Bitmap.Config.ARGB_8888)
+            val c = android.graphics.Canvas(bmp)
+            c.drawColor(Ui.BG)
+            content.draw(c)
+            bmp
+        } catch (e: Throwable) { null } finally { hide.visibility = View.VISIBLE }
+    }
+
+    private fun exportStats(pdf: Boolean, hide: View) {
+        statsBitmap = captureStats(hide)
+        if (statsBitmap == null) { Toast.makeText(this, L("مقدرتش أصوّر الصفحة", "Couldn't capture the page"), Toast.LENGTH_LONG).show(); return }
+        statsAsPdf = pdf
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = if (pdf) "application/pdf" else "image/png"
+            putExtra(Intent.EXTRA_TITLE, L("احصائيات", "stats") + (if (pdf) ".pdf" else ".png"))
+        }
+        try {
+            @Suppress("DEPRECATION")
+            startActivityForResult(i, reqStatsExport)
+        } catch (e: ActivityNotFoundException) {
+            Toast.makeText(this, L("مش لاقي مكان أحفظ فيه", "No place to save"), Toast.LENGTH_LONG).show()
+        }
     }
 
     // ---------------- Settings ----------------
@@ -3504,6 +3550,25 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     Toast.makeText(this, L("مقدرتش أعمل الـ PDF", "Couldn't make the PDF"), Toast.LENGTH_LONG).show()
                 }
+            }
+            reqStatsExport -> {
+                val uri = data.data ?: return
+                val bmp = statsBitmap ?: return
+                try {
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        if (statsAsPdf) {
+                            val doc = android.graphics.pdf.PdfDocument()
+                            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(bmp.width, bmp.height, 1).create())
+                            page.canvas.drawBitmap(bmp, 0f, 0f, null)
+                            doc.finishPage(page)
+                            doc.writeTo(out); doc.close()
+                        } else bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    Toast.makeText(this, L("اتحفظت ✔", "Saved ✔"), Toast.LENGTH_LONG).show()
+                } catch (e: Exception) {
+                    Toast.makeText(this, L("مقدرتش أحفظ", "Couldn't save"), Toast.LENGTH_LONG).show()
+                }
+                statsBitmap = null
             }
             reqBackupSave -> {
                 val uri = data.data ?: return

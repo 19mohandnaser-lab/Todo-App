@@ -2536,6 +2536,10 @@ class MainActivity : Activity() {
         }
         if (cd > 0) content.addView(label(L("بيمسح مهام اليوم اللي فات وملاحظات الأيام وأوقات المذاكرة القديمة. المهام المتكررة وعدّاد الصلاة مش بيتأثروا، وملاحظات قسم \"ملاحظات\" مش بتتمسح.",
             "Removes old tasks, day notes and study times. Repeating tasks and the prayer streak are kept, and the Notes tab is untouched."), 11f, sub).apply { setPadding(dp(4), dp(4), dp(4), 0) })
+        optionRow("📊 " + L("تقرير آخر الأسبوع (الجمعة 8 مساءً)", "Weekly report (Friday 8 pm)"), onOff(AppSettings.weeklyReport(this))) {
+            AppSettings.setWeeklyReport(this, !AppSettings.weeklyReport(this))
+            Reminders.scheduleWeekly(this); render()
+        }
         optionRow(L("ملخص الصبح", "Morning summary"), onOff(AppSettings.morningOn(this))) {
             AppSettings.setMorningOn(this, !AppSettings.morningOn(this)); Reminders.scheduleMorning(this); render()
         }

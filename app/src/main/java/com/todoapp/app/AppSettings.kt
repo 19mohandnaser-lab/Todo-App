@@ -48,6 +48,9 @@ object AppSettings {
     /** Study goal for the week, in hours (0 = none). */
     fun studyGoal(ctx: Context): Int = prefs(ctx).getInt("studyGoal", 0)
     fun setStudyGoal(ctx: Context, v: Int) = prefs(ctx).edit().putInt("studyGoal", v).apply()
+    /** A Friday-evening summary of the week. */
+    fun weeklyReport(ctx: Context): Boolean = prefs(ctx).getBoolean("weeklyReport", true)
+    fun setWeeklyReport(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("weeklyReport", v).apply()
     fun adhanAsset(ctx: Context): String = prefs(ctx).getString("adhanAsset", Adhan.DEFAULT) ?: Adhan.DEFAULT
     fun setAdhanAsset(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanAsset", v).apply()
 

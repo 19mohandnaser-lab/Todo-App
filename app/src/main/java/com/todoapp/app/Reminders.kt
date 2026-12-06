@@ -19,6 +19,7 @@ object Reminders {
     const val ACTION_DEADLINE = "com.todoapp.app.DEADLINE"
     const val ACTION_DAILY = "com.todoapp.app.DAILY"
     const val ACTION_EXAM = "com.todoapp.app.EXAM"
+    const val ACTION_WEEKLY = "com.todoapp.app.WEEKLY"
     const val ACTION_MORNING = "com.todoapp.app.MORNING"
     const val ACTION_TIMER = "com.todoapp.app.TIMER"
     const val TIMER_ID = "study_timer"
@@ -259,6 +260,18 @@ object Reminders {
         setAlarm(ctx, at, pi)
     }
 
+    /** The week summary: next Friday at 8 pm (on or off by the setting). */
+    fun scheduleWeekly(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = simple(ctx, ACTION_WEEKLY, 770031)
+        am.cancel(pi)
+        if (!AppSettings.weeklyReport(ctx)) return
+        var day = Days.today()
+        while (Days.weekday(day) != java.util.Calendar.FRIDAY || Days.millis(day, 20 * 60) <= System.currentTimeMillis())
+            day = Days.offset(day, 1)
+        setAlarm(ctx, Days.millis(day, 20 * 60), pi)
+    }
+
     private fun apptIntent(ctx: Context, a: Appointment): PendingIntent =
         broadcast(ctx, ACTION_APPT, a.id, a.title, a.id.hashCode() + 7)
 
@@ -475,6 +488,11 @@ class ReminderReceiver : BroadcastReceiver() {
                         Lang.t("بالتوفيق! ركّز وهتعدّيها", "Good luck! You've got this")
                 }
                 Reminders.notify(ctx, id.hashCode() + 40 + kind.length, t, text)
+            }
+            Reminders.ACTION_WEEKLY -> {
+                if (AppSettings.weeklyReport(ctx))
+                    Reminders.notify(ctx, 770032, "📊 " + Lang.t("ملخص أسبوعك", "Your week"), Daily.weeklyText(ctx))
+                Reminders.scheduleWeekly(ctx)
             }
             Reminders.ACTION_DAILY -> Daily.ensure(ctx)
             Reminders.ACTION_APPT -> {

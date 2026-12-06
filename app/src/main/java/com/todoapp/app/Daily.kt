@@ -116,7 +116,30 @@ object Daily {
         Appointments.scheduleAll(ctx)
         Memos.scheduleAll(ctx)
         Exams.scheduleAll(ctx)
+        Reminders.scheduleWeekly(ctx)
         return tasks
+    }
+
+    /** The week in numbers (the last 7 days): shown in the Friday notification. */
+    fun weeklyText(ctx: Context): String {
+        val store = TaskStore(ctx)
+        val tasks = store.load()
+        val days = (0..6).map { Days.offset(Days.today(), -it) }
+        val study = days.sumOf { store.studyMinutes(it) }
+        val mine = tasks.filter { it.day in days && it.fixedKey == null }
+        val done = mine.count { it.done }
+        val prayed = tasks.count { it.day in days && it.fixedKey in Prayer.prayers && it.done }
+        val subj = mutableMapOf<String, Int>()
+        days.forEach { d -> store.subjectMinutes(d).forEach { (k, v) -> subj[k] = (subj[k] ?: 0) + v } }
+        val top = subj.maxByOrNull { it.value }?.key
+        val goal = AppSettings.studyGoal(ctx)
+        val parts = mutableListOf<String>()
+        parts.add(Lang.t("📚 ذاكرت ${Days.minutesLabel(study)}", "📚 Studied ${Days.minutesLabel(study)}"))
+        if (goal > 0) parts.add(Lang.t("🎯 ${study * 100 / (goal * 60)}% من هدفك", "🎯 ${study * 100 / (goal * 60)}% of your goal"))
+        parts.add(Lang.t("✅ $done من ${mine.size} مهمة", "✅ $done of ${mine.size} tasks"))
+        parts.add(Lang.t("🕌 $prayed من 35 صلاة", "🕌 $prayed of 35 prayers"))
+        if (top != null) parts.add(Lang.t("⭐ أكتر مادة: $top", "⭐ Most studied: $top"))
+        return parts.joinToString("  ·  ")
     }
 
     /** Text of the morning summary. */

@@ -673,15 +673,7 @@ class MainActivity : Activity() {
         flushHalf()
     }
 
-    /** Unfinished first; those with a bell/reminder time first by that time, then by deadline, then the rest. */
-    private fun taskOrder() = compareBy<Task>(
-        { it.done },
-        { if (it.reminderMin != null) 0 else if (store.effectiveDeadline(it, cats) != null) 1 else 2 },
-        { it.reminderMin ?: 9999 },
-        { store.effectiveDeadline(it, cats) ?: 9999 },
-        { !it.important },
-        { it.createdAt }
-    )
+    private fun taskOrder() = TaskOrdering.comparator { store.effectiveDeadline(it, cats) }
 
     private fun orderedCats() = cats.sortedWith(compareBy<Category>({ it.order }, { !it.fixed }))
 

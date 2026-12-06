@@ -970,7 +970,7 @@ class MainActivity : Activity() {
             val top = row()
             top.addView(column().apply {
                 addView(label(e.subject, 17f, bold = true))
-                addView(label(Days.dayLabel(e.day), 12f, sub))
+                addView(label(Days.dayLabel(e.day) + if (e.minute >= 0) " · " + Days.timeLabel(e.minute) else "", 12f, sub))
             }, LinearLayout.LayoutParams(0, -2, 1f))
             top.addView(label(countdownText(e.day), 14f, Color.BLACK, bold = true).apply {
                 setPadding(dp(12), dp(6), dp(12), dp(6))
@@ -1013,6 +1013,15 @@ class MainActivity : Activity() {
             }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).also { Ui.skinPicker(it) }
         }
         box.addView(dateBtn)
+        var examMin = existing?.minute ?: -1
+        val timeBtn = label("", 15f, accent).apply { setPadding(0, dp(4), 0, dp(10)) }
+        fun showTime() { timeBtn.text = "🕐 " + if (examMin < 0) L("الساعة (اختياري)", "Time (optional)") else Days.timeLabel(examMin) + "  ✎" }
+        showTime()
+        timeBtn.setOnClickListener {
+            pickTime(L("ميعاد الامتحان", "Exam time"), if (examMin < 0) 9 * 60 else examMin) { examMin = it; showTime() }
+        }
+        timeBtn.setOnLongClickListener { examMin = -1; showTime(); true }
+        box.addView(timeBtn)
         box.addView(label(L("الدروس اللي هتراجعها (كل درس في سطر)", "Lessons to revise (one per line)"), 13f, sub).apply { setPadding(0, dp(6), 0, dp(4)) })
         val topics = EditText(this).apply {
             setText(existing?.topics ?: "")
@@ -1043,7 +1052,7 @@ class MainActivity : Activity() {
                 if (s.isEmpty()) { subject.error = L("اكتب المادة", "Enter the subject"); return@setOnClickListener }
                 val all = Exams.load(this)
                 val e = existing?.let { ex -> all.firstOrNull { it.id == ex.id } } ?: Exam(subject = s, day = day).also { all.add(it) }
-                e.subject = s; e.day = day; e.topics = topics.text.toString()
+                e.subject = s; e.day = day; e.topics = topics.text.toString(); e.minute = examMin
                 Exams.save(this, all)
                 dialog.dismiss(); render()
             }

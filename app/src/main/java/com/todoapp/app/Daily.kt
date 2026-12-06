@@ -115,6 +115,7 @@ object Daily {
         Reminders.scheduleCheerIfMissing(ctx)
         Appointments.scheduleAll(ctx)
         Memos.scheduleAll(ctx)
+        Exams.scheduleAll(ctx)
         return tasks
     }
 

@@ -18,6 +18,7 @@ object Reminders {
     const val ACTION_STOP = "com.todoapp.app.STOP"
     const val ACTION_DEADLINE = "com.todoapp.app.DEADLINE"
     const val ACTION_DAILY = "com.todoapp.app.DAILY"
+    const val ACTION_EXAM = "com.todoapp.app.EXAM"
     const val ACTION_MORNING = "com.todoapp.app.MORNING"
     const val ACTION_TIMER = "com.todoapp.app.TIMER"
     const val TIMER_ID = "study_timer"
@@ -148,6 +149,17 @@ object Reminders {
     /** Sends a test notification in one minute, so you can close the app and check it arrives. */
     fun scheduleTest(ctx: Context) {
         setAlarm(ctx, System.currentTimeMillis() + 60_000L, simple(ctx, ACTION_TEST, 770006))
+    }
+
+    private val examKinds = listOf("eve", "soon", "today")
+
+    /** An exam alert; [kind] is "eve", "soon" or "today". */
+    fun scheduleExam(ctx: Context, id: String, kind: String, at: Long) =
+        setAlarm(ctx, at, broadcast(ctx, ACTION_EXAM, id, kind, id.hashCode() + 30 + examKinds.indexOf(kind)))
+
+    fun cancelExam(ctx: Context, id: String) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        examKinds.forEach { am.cancel(broadcast(ctx, ACTION_EXAM, id, it, id.hashCode() + 30 + examKinds.indexOf(it))) }
     }
 
     fun broadcast(ctx: Context, action: String, id: String, title: String, code: Int): PendingIntent {
@@ -450,6 +462,19 @@ class ReminderReceiver : BroadcastReceiver() {
                 Reminders.dismiss(ctx, id)
                 (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id.hashCode() + 7)
                 Reminders.refreshWidgets(ctx)
+            }
+            Reminders.ACTION_EXAM -> {
+                val e = Exams.load(ctx).firstOrNull { it.id == id } ?: return
+                val kind = intent.getStringExtra(Reminders.EXTRA_TITLE) ?: "eve"
+                val (t, text) = when (kind) {
+                    "eve" -> ("📝 " + Lang.t("امتحان ${e.subject} بكرة", "${e.subject} exam tomorrow")) to
+                        Lang.t("راجع آخر حاجة وارتاح بدري النهارده", "Do a last review and rest early tonight")
+                    "soon" -> ("⏰ " + Lang.t("امتحان ${e.subject} كمان ساعتين", "${e.subject} exam in 2 hours")) to
+                        Lang.t("الساعة ${Days.timeLabel(e.minute)}. جهّز حاجتك واتحرك بدري", "At ${Days.timeLabel(e.minute)}. Get your things ready")
+                    else -> ("📝 " + Lang.t("امتحان ${e.subject} النهارده", "${e.subject} exam today")) to
+                        Lang.t("بالتوفيق! ركّز وهتعدّيها", "Good luck! You've got this")
+                }
+                Reminders.notify(ctx, id.hashCode() + 40 + kind.length, t, text)
             }
             Reminders.ACTION_DAILY -> Daily.ensure(ctx)
             Reminders.ACTION_APPT -> {

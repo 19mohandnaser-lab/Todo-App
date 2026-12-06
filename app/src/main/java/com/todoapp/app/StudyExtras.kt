@@ -10,14 +10,15 @@ class Exam(
     val id: String = UUID.randomUUID().toString(),
     var subject: String,
     var day: String,
-    var topics: String = ""
+    var topics: String = "",
+    var minute: Int = -1               // optional start time, minute of the day (-1 = not set)
 ) {
     fun topicList(): List<String> = topics.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("subject", subject).put("day", day).put("topics", topics)
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("subject", subject).put("day", day).put("topics", topics).put("minute", minute)
 
     companion object {
-        fun fromJson(o: JSONObject) = Exam(o.getString("id"), o.optString("subject"), o.optString("day"), o.optString("topics"))
+        fun fromJson(o: JSONObject) = Exam(o.getString("id"), o.optString("subject"), o.optString("day"), o.optString("topics"), o.optInt("minute", -1))
     }
 }
 
@@ -30,8 +31,32 @@ object Exams {
     }
 
     fun save(ctx: Context, list: List<Exam>) {
+        val old = load(ctx)
         val arr = JSONArray(); list.forEach { arr.put(it.toJson()) }
         prefs(ctx).edit().putString("exams", arr.toString()).apply()
+        old.filter { o -> list.none { it.id == o.id } }.forEach { Reminders.cancelExam(ctx, it.id) }
+        scheduleAll(ctx, list)
+    }
+
+    /**
+     * Alerts for every coming exam: the evening before (8 pm), and either two hours before the exam
+     * (if it has a time) or 7 am on the day.
+     */
+    fun scheduleAll(ctx: Context, given: List<Exam>? = null) {
+        val now = System.currentTimeMillis()
+        (given ?: load(ctx)).forEach { e ->
+            Reminders.cancelExam(ctx, e.id)
+            if (daysLeft(e.day) < 0) return@forEach
+            val eve = Days.millis(Days.offset(e.day, -1), 20 * 60)
+            if (eve > now) Reminders.scheduleExam(ctx, e.id, "eve", eve)
+            if (e.minute >= 0) {
+                val soon = Days.millis(e.day, e.minute) - 2 * 3_600_000L
+                if (soon > now) Reminders.scheduleExam(ctx, e.id, "soon", soon)
+            } else {
+                val today = Days.millis(e.day, 7 * 60)
+                if (today > now) Reminders.scheduleExam(ctx, e.id, "today", today)
+            }
+        }
     }
 
     /** Days from today until [day] (0 = today, negative = passed). */

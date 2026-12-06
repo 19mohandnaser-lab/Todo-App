@@ -18,12 +18,6 @@ import kotlin.math.tan
  * method (Fajr 19.5°, Isha 17.5°, Asr by the standard shadow). Works with no internet.
  */
 object PrayerTimes {
-    private const val DEFAULT_LAT = 29.98 // Al-Basatin, Cairo, until the phone's location is known
-    private const val DEFAULT_LNG = 31.28
-    private var LAT = DEFAULT_LAT
-    private var LNG = DEFAULT_LNG
-    private var custom = false
-    private var zone: TimeZone = TimeZone.getDefault()
 
     class City(val id: String, val ar: String, val en: String, val lat: Double, val lng: Double)
 

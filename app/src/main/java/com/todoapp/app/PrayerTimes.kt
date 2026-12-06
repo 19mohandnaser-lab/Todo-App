@@ -44,6 +44,15 @@ object PrayerTimes {
         return true
     }
 
+    fun hasLocation(ctx: android.content.Context): Boolean =
+        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).contains("locLat")
+
+    /** Forget the saved location: Al-Basatin, Cairo again. */
+    fun clearLocation(ctx: android.content.Context) {
+        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().remove("locLat").remove("locLng").apply()
+        load(ctx)
+    }
+
     fun placeName(): String =
         if (custom) Lang.t("حسب موقعك (%.2f, %.2f)".format(LAT, LNG), "By your location (%.2f, %.2f)".format(LAT, LNG))
         else Lang.t("البساتين، القاهرة", "Al-Basatin, Cairo")

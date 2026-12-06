@@ -1938,11 +1938,27 @@ class MainActivity : Activity() {
                 "المواعيد بتتحسب حسب مكانك. لو مفعّلتش إذن الموقع بتستخدم البساتين، القاهرة.",
                 "Times follow your location. Without location permission, Al-Basatin, Cairo is used."))
             .setPositiveButton(L("حدّث موقعي", "Update my location")) { _, _ -> updateLocation(true) }
+            .setNeutralButton(L("ارجع للبساتين، القاهرة", "Back to Al-Basatin, Cairo")) { _, _ ->
+                PrayerTimes.clearLocation(this); tasks = Daily.ensure(this); render()
+            }
             .setNegativeButton(L("إلغاء", "Cancel"), null)
             .show()
     }
 
-    /** Reads the phone's last known location (coarse is enough) and recalculates prayer times. */
+    /** Applies a location: recalculates prayer times if it moved. */
+    private fun applyLocation(lat: Double, lng: Double, say: Boolean) {
+        if (PrayerTimes.setLocation(this, lat, lng)) {
+            tasks = Daily.ensure(this)
+            if (say) Toast.makeText(this, L("اتحدّث موقعك ✔", "Location updated ✔"), Toast.LENGTH_SHORT).show()
+            render()
+        } else if (say) Toast.makeText(this, L("موقعك زي ما هو ✔", "Location unchanged ✔"), Toast.LENGTH_SHORT).show()
+    }
+
+    /**
+     * Gets a FRESH coarse location (an old saved one could be from another city) and recalculates
+     * prayer times. A last-known fix is used only if it is recent, or if nothing is saved yet.
+     */
+    @Suppress("DEPRECATION")
     private fun updateLocation(ask: Boolean = false) {
         if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
             if (ask) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), reqLocation)
@@ -1950,13 +1966,23 @@ class MainActivity : Activity() {
         }
         try {
             val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
-            val loc = lm.getProviders(true).mapNotNull { try { lm.getLastKnownLocation(it) } catch (e: SecurityException) { null } }
+            val last = lm.getProviders(true).mapNotNull { try { lm.getLastKnownLocation(it) } catch (e: SecurityException) { null } }
                 .maxByOrNull { it.time }
-            if (loc != null && PrayerTimes.setLocation(this, loc.latitude, loc.longitude)) {
-                tasks = Daily.ensure(this)
-                if (ask) Toast.makeText(this, L("اتحدّث موقعك ✔", "Location updated ✔"), Toast.LENGTH_SHORT).show()
-                render()
-            } else if (ask) Toast.makeText(this, L("مقدرتش أعرف موقعك دلوقتي", "Couldn't get your location"), Toast.LENGTH_LONG).show()
+            val fresh = last != null && System.currentTimeMillis() - last.time < 3 * 3_600_000L
+            if (last != null && (fresh || !PrayerTimes.hasLocation(this))) applyLocation(last.latitude, last.longitude, ask && fresh)
+            if (!fresh) {
+                val provider = listOf(android.location.LocationManager.NETWORK_PROVIDER, android.location.LocationManager.GPS_PROVIDER)
+                    .firstOrNull { try { lm.isProviderEnabled(it) } catch (e: Exception) { false } }
+                if (provider != null) {
+                    lm.requestSingleUpdate(provider, object : android.location.LocationListener {
+                        override fun onLocationChanged(l: android.location.Location) { applyLocation(l.latitude, l.longitude, ask) }
+                        override fun onProviderEnabled(p: String) {}
+                        override fun onProviderDisabled(p: String) {}
+                        @Deprecated("Deprecated in Java")
+                        override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+                    }, mainLooper)
+                } else if (ask && last == null) Toast.makeText(this, L("مقدرتش أعرف موقعك دلوقتي", "Couldn't get your location"), Toast.LENGTH_LONG).show()
+            }
         } catch (e: Exception) { }
     }
 

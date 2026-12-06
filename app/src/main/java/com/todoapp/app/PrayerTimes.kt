@@ -14,12 +14,39 @@ import kotlin.math.sin
 import kotlin.math.tan
 
 /**
- * Prayer times for Al-Basatin, Cairo, by the Egyptian General Authority of Survey
+ * Prayer times for the phone's location (Al-Basatin, Cairo by default), by the Egyptian General Authority of Survey
  * method (Fajr 19.5°, Isha 17.5°, Asr by the standard shadow). Works with no internet.
  */
 object PrayerTimes {
-    private const val LAT = 29.98
-    private const val LNG = 31.28
+    private const val DEFAULT_LAT = 29.98 // Al-Basatin, Cairo, until the phone's location is known
+    private const val DEFAULT_LNG = 31.28
+    private var LAT = DEFAULT_LAT
+    private var LNG = DEFAULT_LNG
+    private var custom = false
+    private var zone: TimeZone = TimeZone.getDefault()
+
+    /** Loads the saved location (called before any calculation). */
+    fun load(ctx: android.content.Context) {
+        val s = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+        custom = s.contains("locLat")
+        LAT = if (custom) s.getFloat("locLat", DEFAULT_LAT.toFloat()).toDouble() else DEFAULT_LAT
+        LNG = if (custom) s.getFloat("locLng", DEFAULT_LNG.toFloat()).toDouble() else DEFAULT_LNG
+        zone = TimeZone.getDefault()
+    }
+
+    /** Saves a new location. Returns true if it moved noticeably. */
+    fun setLocation(ctx: android.content.Context, lat: Double, lng: Double): Boolean {
+        load(ctx)
+        if (custom && abs(lat - LAT) < 0.05 && abs(lng - LNG) < 0.05) return false
+        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit()
+            .putFloat("locLat", lat.toFloat()).putFloat("locLng", lng.toFloat()).apply()
+        load(ctx)
+        return true
+    }
+
+    fun placeName(): String =
+        if (custom) Lang.t("حسب موقعك (%.2f, %.2f)".format(LAT, LNG), "By your location (%.2f, %.2f)".format(LAT, LNG))
+        else Lang.t("البساتين، القاهرة", "Al-Basatin, Cairo")
     private const val D2R = Math.PI / 180
 
     /** Minutes of the day: fajr, sunrise, dhuhr, asr, maghrib, isha. */
@@ -28,7 +55,7 @@ object PrayerTimes {
         val y = cal.get(Calendar.YEAR)
         val m = cal.get(Calendar.MONTH) + 1
         val d = cal.get(Calendar.DAY_OF_MONTH)
-        val tz = TimeZone.getTimeZone("Africa/Cairo").getOffset(cal.timeInMillis + 12 * 3_600_000L) / 3_600_000.0
+        val tz = zone.getOffset(cal.timeInMillis + 12 * 3_600_000L) / 3_600_000.0
         val jd = julian(y, m, d) - LNG / (15 * 24)
 
         fun mid(t: Double) = fixHour(12 - sun(jd + t).second)

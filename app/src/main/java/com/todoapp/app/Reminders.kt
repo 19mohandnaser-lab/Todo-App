@@ -35,7 +35,7 @@ object Reminders {
 
     private fun reminderChannelId(ctx: Context) = "rem_" + AppSettings.channelVersion(ctx)
     private fun alarmChannelId(ctx: Context) = "alarm_" + AppSettings.channelVersion(ctx)
-    private const val PRAYER_CHANNEL = "prayer_1" // silent: the voice is played by AdhanVoice
+    const val PRAYER_CHANNEL = "prayer_1" // silent: the adhan sound is played by AdhanService
 
     fun ensureChannel(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
@@ -376,8 +376,7 @@ class ReminderReceiver : BroadcastReceiver() {
                 val name = task.displayTitle()
                 if (task.alarm) Reminders.ringAlarm(ctx, id, name)
                 else if (task.catId == Cats.PRAYER && task.fixedKey in Prayer.prayers) {
-                    Reminders.notifyPrayer(ctx, id, task.fixedKey!!)
-                    if (AppSettings.adhanVoice(ctx)) Adhan.play(ctx, pending = goAsync())
+                    Adhan.onPrayerTime(ctx, id, task.fixedKey!!)
                 }
                 else {
                     val (t, text) = Cheer.task(name)

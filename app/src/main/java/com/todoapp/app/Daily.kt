@@ -20,6 +20,7 @@ object Prayer {
 
     /** Adds the prayer tasks of a day if they are missing. Returns true if anything changed. */
     fun ensureDay(ctx: Context, day: String, tasks: MutableList<Task>): Boolean {
+        PrayerTimes.load(ctx)
         val t = PrayerTimes.forDay(day) // fajr, sunrise, dhuhr, asr, maghrib, isha
         // Each prayer is due by the start of the next one; Fajr by sunrise.
         val plan = mutableListOf(

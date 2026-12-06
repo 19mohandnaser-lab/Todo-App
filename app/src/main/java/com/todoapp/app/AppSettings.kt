@@ -31,16 +31,13 @@ object AppSettings {
     fun azkar(ctx: Context): Boolean = prefs(ctx).getBoolean("azkar", true)
     fun setAzkar(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("azkar", on).apply()
 
-    /** Prayer notifications also say "الله أكبر" out loud. */
-    fun adhanVoice(ctx: Context): Boolean = prefs(ctx).getBoolean("adhanVoice", true)
-    fun setAdhanVoice(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("adhanVoice", on).apply()
-
-    /** Which adhan plays: Adhan.TTS, Adhan.BEEP or "file:<name>". */
-    fun adhanSound(ctx: Context): String = prefs(ctx).getString("adhanSound", Adhan.TTS) ?: Adhan.TTS
-    fun setAdhanSound(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanSound", v).apply()
-    /** Play the whole adhan file, or only its beginning. */
-    fun adhanFull(ctx: Context): Boolean = prefs(ctx).getBoolean("adhanFull", false)
-    fun setAdhanFull(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("adhanFull", on).apply()
+    /** Adhan alert: 0 sound + notification, 1 notification only, 2 off. Fajr has its own. */
+    fun adhanMode(ctx: Context): Int = prefs(ctx).getInt("adhanMode", Adhan.MODE_SOUND)
+    fun setAdhanMode(ctx: Context, v: Int) = prefs(ctx).edit().putInt("adhanMode", v).apply()
+    fun fajrMode(ctx: Context): Int = prefs(ctx).getInt("fajrMode", Adhan.MODE_SOUND)
+    fun setFajrMode(ctx: Context, v: Int) = prefs(ctx).edit().putInt("fajrMode", v).apply()
+    fun adhanAsset(ctx: Context): String = prefs(ctx).getString("adhanAsset", Adhan.DEFAULT) ?: Adhan.DEFAULT
+    fun setAdhanAsset(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanAsset", v).apply()
 
     /** Encouraging messages: every N hours (0 = off), only between cheerFrom and cheerTo. */
     fun cheerHours(ctx: Context): Int = prefs(ctx).getInt("cheerHours", 0)

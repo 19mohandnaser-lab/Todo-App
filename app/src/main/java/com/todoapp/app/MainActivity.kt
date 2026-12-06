@@ -82,7 +82,7 @@ class MainActivity : Activity() {
     private val reqAlarmSound = 15
     private val reqBackupSave = 16
     private val reqBackupLoad = 17
-    private val reqAdhanFile = 18
+    private val reqLocation = 18
     private val reqNoteImage = 19
     private val reqNotePdf = 20
     private val reqMemoAudio = 21
@@ -156,12 +156,20 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), reqNotify)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.ACCESS_COARSE_LOCATION), reqNotify)
+        } else if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), reqLocation)
         }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        updateLocation()
     }
 
     override fun onResume() {
         super.onResume()
+        updateLocation()
         tasks = Daily.ensure(this)
         cats = store.loadCats()
         appts = Appointments.load(this)
@@ -283,6 +291,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        stopAdhanPreview()
         try { previewing?.stop() } catch (e: Exception) { }
         commitTaskEdits()
         handler.removeCallbacks(ticker)
@@ -1058,7 +1067,7 @@ class MainActivity : Activity() {
         if (viewDay != today) content.addView(label(Days.dayLabel(viewDay), 13f, accent).apply { setPadding(0, dp(4), 0, 0) })
 
         if (c.id == Cats.PRAYER) {
-            content.addView(label(L("مواعيد البساتين، القاهرة", "Times for Al-Basatin, Cairo"), 13f, sub).apply { setPadding(0, dp(6), 0, 0) })
+            content.addView(label("📍 " + PrayerTimes.placeName(), 13f, sub).apply { setPadding(0, dp(6), 0, 0) })
             val streak = Prayer.streak(tasks)
             val s = row().apply {
                 setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -1837,15 +1846,9 @@ class MainActivity : Activity() {
             }
         }
 
+        adhanSection()
         sectionTitle(L("الصلاة", "Prayer"))
-        optionRow("🔊 " + L("صوت الأذان", "Adhan sound"),
-            if (AppSettings.adhanVoice(this)) Adhan.name(this, Adhan.current(this)) else L("مقفول", "Off")) { adhanMenu() }
-        if (AppSettings.adhanVoice(this) && Adhan.fileOf(this, Adhan.current(this)) != null) {
-            optionRow(L("طول الأذان", "Adhan length"),
-                if (AppSettings.adhanFull(this)) L("الأذان كامل", "Full adhan") else L("البداية بس", "Beginning only")) {
-                AppSettings.setAdhanFull(this, !AppSettings.adhanFull(this)); render()
-            }
-        }
+        optionRow("📍 " + L("مواعيد الصلاة", "Prayer times"), PrayerTimes.placeName()) { locationInfo() }
         optionRow(L("رسمة الصلاة", "Prayer drawing"), poseName(AppSettings.prayerPose(this))) { posePicker() }
         optionRow(L("أذكار الصباح والمسا", "Morning and evening azkar"), onOff(AppSettings.azkar(this))) {
             AppSettings.setAzkar(this, !AppSettings.azkar(this)); tasks = Daily.ensure(this); render()
@@ -1855,49 +1858,106 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun adhanMenu() {
-        val files = Adhan.files(this)
-        val choices = mutableListOf<Pair<String, () -> Unit>>()
-        val cur = if (AppSettings.adhanVoice(this)) Adhan.current(this) else ""
-        fun mark(c: String) = if (c == cur) "✔  " else ""
-        fun choose(c: String) {
-            AppSettings.setAdhanVoice(this, true)
-            AppSettings.setAdhanSound(this, c)
-            Adhan.stop(this)
-            Adhan.play(this, preview = true)
-            render()
-        }
-        files.forEach { f ->
-            val c = Adhan.fileChoice(f)
-            choices.add(mark(c) + "🕌 " + f.nameWithoutExtension to { choose(c) })
-        }
-        choices.add("➕ " + L("ضيف أذان من ملفات الموبايل (mp3)", "Add an adhan file (mp3)") to {
-            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                addCategory(Intent.CATEGORY_OPENABLE)
-                type = "audio/*"
-            }
+    private var adhanPreview: android.media.MediaPlayer? = null
+    private var adhanPreviewFile: String? = null
+
+    private fun stopAdhanPreview() {
+        try { adhanPreview?.stop() } catch (e: Exception) { }
+        try { adhanPreview?.release() } catch (e: Exception) { }
+        adhanPreview = null; adhanPreviewFile = null
+    }
+
+    private fun toggleAdhanPreview(file: String) {
+        val wasThis = adhanPreviewFile == file
+        stopAdhanPreview()
+        if (!wasThis) {
             try {
-                @Suppress("DEPRECATION")
-                startActivityForResult(i, reqAdhanFile)
-            } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, L("مش لاقي ملفات", "No file picker found"), Toast.LENGTH_LONG).show()
-            }
-        })
-        choices.add(mark(Adhan.TTS) + L("الله أكبر بصوت الموبايل", "Allahu Akbar, phone voice") to { choose(Adhan.TTS) })
-        choices.add(mark(Adhan.BEEP) + L("رنة إشعار عادية", "Plain ring") to { choose(Adhan.BEEP) })
-        choices.add((if (cur.isEmpty()) "✔  " else "") + L("من غير صوت (إشعار مكتوب بس)", "No sound (text only)") to {
-            AppSettings.setAdhanVoice(this, false); Adhan.stop(this); render()
-        })
-        if (files.isNotEmpty()) choices.add("🗑 " + L("امسح أذان من اللي ضفتهم", "Remove an added adhan") to {
-            Sheet.Builder(this).setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, w ->
-                files[w].delete(); render()
-            }.show()
-            Unit
-        })
+                val afd = Adhan.open(this, file)
+                adhanPreview = android.media.MediaPlayer().apply {
+                    setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                        .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                    setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                    afd.close()
+                    setOnCompletionListener { stopAdhanPreview(); render() }
+                    prepare(); start()
+                }
+                adhanPreviewFile = file
+            } catch (e: Exception) { stopAdhanPreview() }
+        }
+        render()
+    }
+
+    private fun modeChips(title: String, cur: Int, onPick: (Int) -> Unit) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(cardColor())
+        }
+        card.addView(label(title, 15f))
+        val names = listOf(L("صوت + اشعار", "Sound + notification"),
+            L("اشعار بس من غير صوت", "Notification only, no sound"), L("مقفول خالص", "Completely off"))
+        names.forEachIndexed { i, n ->
+            card.addView(Ui.chip(this, n, i == cur) { onPick(i); render() },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        }
+        content.addView(card, matchWrap(6))
+    }
+
+    private fun adhanSection() {
+        sectionTitle(L("تنبيه الأذان", "Adhan alert"))
+        modeChips(L("الأذان (الضهر والعصر والمغرب والعشاء)", "Adhan (Dhuhr, Asr, Maghrib, Isha)"), AppSettings.adhanMode(this)) {
+            AppSettings.setAdhanMode(this, it)
+        }
+        modeChips(L("الفجر", "Fajr"), AppSettings.fajrMode(this)) { AppSettings.setFajrMode(this, it) }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(cardColor())
+        }
+        card.addView(label(L("صوت الأذان", "Adhan sound"), 15f))
+        val cur = Adhan.current(this)
+        Adhan.sounds.forEach { snd ->
+            val r = row().apply { setPadding(0, dp(8), 0, 0); gravity = Gravity.CENTER_VERTICAL }
+            r.addView(Ui.chip(this, L(snd.ar, snd.en), snd.file == cur) {
+                AppSettings.setAdhanAsset(this, snd.file); render()
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val playing = adhanPreviewFile == snd.file
+            r.addView(Ui.secondaryButton(this, if (playing) L("إيقاف", "Stop") else "▶ " + L("اسمع الصوت", "Listen")) {
+                toggleAdhanPreview(snd.file)
+            }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            card.addView(r)
+        }
+        content.addView(card, matchWrap(6))
+    }
+
+    private fun locationInfo() {
         Sheet.Builder(this)
-            .setTitle(L("صوت الأذان", "Adhan sound"))
-            .setItems(choices.map { it.first }.toTypedArray()) { _, w -> choices[w].second() }
+            .setTitle(L("مواعيد الصلاة", "Prayer times"))
+            .setMessage(PrayerTimes.placeName() + "\n\n" + L(
+                "المواعيد بتتحسب حسب مكانك. لو مفعّلتش إذن الموقع بتستخدم البساتين، القاهرة.",
+                "Times follow your location. Without location permission, Al-Basatin, Cairo is used."))
+            .setPositiveButton(L("حدّث موقعي", "Update my location")) { _, _ -> updateLocation(true) }
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
             .show()
+    }
+
+    /** Reads the phone's last known location (coarse is enough) and recalculates prayer times. */
+    private fun updateLocation(ask: Boolean = false) {
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            if (ask) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), reqLocation)
+            return
+        }
+        try {
+            val lm = getSystemService(LOCATION_SERVICE) as android.location.LocationManager
+            val loc = lm.getProviders(true).mapNotNull { try { lm.getLastKnownLocation(it) } catch (e: SecurityException) { null } }
+                .maxByOrNull { it.time }
+            if (loc != null && PrayerTimes.setLocation(this, loc.latitude, loc.longitude)) {
+                tasks = Daily.ensure(this)
+                if (ask) Toast.makeText(this, L("اتحدّث موقعك ✔", "Location updated ✔"), Toast.LENGTH_SHORT).show()
+                render()
+            } else if (ask) Toast.makeText(this, L("مقدرتش أعرف موقعك دلوقتي", "Couldn't get your location"), Toast.LENGTH_LONG).show()
+        } catch (e: Exception) { }
     }
 
     private fun poseName(p: Int) = when (p) { 0 -> L("قيام", "Standing"); 1 -> L("ركوع", "Bowing"); else -> L("سجود", "Prostrating") }
@@ -3131,20 +3191,6 @@ class MainActivity : Activity() {
                     previewSound(uri)
                 }
                 render()
-            }
-            reqAdhanFile -> {
-                val uri = data.data ?: return
-                val f = try { Adhan.add(this, uri) } catch (e: Exception) { null }
-                if (f == null) {
-                    Toast.makeText(this, L("مقدرتش أفتح الملف ده", "Couldn't open that file"), Toast.LENGTH_LONG).show()
-                } else {
-                    AppSettings.setAdhanVoice(this, true)
-                    AppSettings.setAdhanSound(this, Adhan.fileChoice(f))
-                    Adhan.stop(this)
-                    Adhan.play(this, preview = true)
-                    Toast.makeText(this, L("اتضاف الأذان ✔", "Adhan added ✔"), Toast.LENGTH_LONG).show()
-                    render()
-                }
             }
             reqMemoAudio -> {
                 val uri = data.data ?: return

@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private var today: String = Days.today()
     private var viewDay: String = today
     private var taskSearchQuery: String = ""
+    private var taskFilter: String = "all"
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var bgImage: ImageView
@@ -1231,14 +1232,52 @@ class MainActivity : Activity() {
             }
         }
         sectionTitle(L("المهام", "Tasks"))
-        if (dayTasks.isEmpty()) {
-            content.addView(label(L("مفيش مهام", "No tasks"), 14f, sub).apply {
+        val filters = listOf(
+            "all" to L("الكل", "All"),
+            "pending" to L("المتبقية", "Pending"),
+            "done" to L("المكتملة", "Done"),
+            "late" to L("المتأخرة", "Overdue")
+        )
+        val filterRow = row()
+        filters.forEach { (key, title) ->
+            val selected = taskFilter == key
+            val chip = label(title, 12f, if (selected) Color.BLACK else sub, bold = selected).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(5), dp(10), dp(5), dp(10))
+                background = rounded(if (selected) accent else cardColor(), radius = 18)
+                setOnClickListener {
+                    taskFilter = key
+                    render()
+                }
+            }
+            filterRow.addView(chip, LinearLayout.LayoutParams(0, -2, 1f).apply {
+                if (key != "all") marginStart = dp(6)
+            })
+        }
+        content.addView(filterRow, matchWrap(8))
+
+        val visibleDayTasks = dayTasks.filter { task ->
+            when (taskFilter) {
+                "pending" -> !task.done
+                "done" -> task.done
+                "late" -> !task.done && store.isLate(task, cats)
+                else -> true
+            }
+        }
+        if (visibleDayTasks.isEmpty()) {
+            val message = when (taskFilter) {
+                "pending" -> L("مفيش مهام متبقية", "No pending tasks")
+                "done" -> L("لسه مفيش مهام مكتملة", "No completed tasks yet")
+                "late" -> L("مفيش مهام متأخرة 🎉", "No overdue tasks 🎉")
+                else -> L("مفيش مهام", "No tasks")
+            }
+            content.addView(label(message, 14f, sub).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
             }, matchWrap())
         }
         val order = listOfNotNull(cat(Cats.PRAYER), cat(Cats.STUDY)) + cats.filter { !it.fixed }.sortedBy { it.order }
         for (c in order) {
-            val inCat = dayTasks.filter { it.catId == c.id }
+            val inCat = visibleDayTasks.filter { it.catId == c.id }
                 .sortedWith(taskOrder())
             if (inCat.isEmpty()) continue
             content.addView(label((if (c.fixed) "" else c.icon + "  ") + c.displayName(), 14f, Cats.colorOf(c), bold = true).apply {

@@ -28,7 +28,21 @@ import android.widget.TextView
 
 /** The look shared by every screen and popup: deep black glass, lime accent, big round corners. */
 object Ui {
-    val LIME = Color.parseColor("#A3E635")
+    /** The accent color. The user picks it in Settings; it is kept in the "settings" prefs. */
+    var LIME = Color.parseColor("#A3E635")
+    val THEMES = listOf(
+        "#A3E635" to ("ليموني" to "Lime"), "#7DD3FC" to ("سماوي" to "Sky"), "#C4B5FD" to ("بنفسجي" to "Violet"),
+        "#F9A8D4" to ("وردي" to "Pink"), "#FDBA74" to ("برتقالي" to "Orange"), "#6EE7B7" to ("نعناعي" to "Mint"),
+        "#FCA5A5" to ("أحمر فاتح" to "Coral"), "#FDE047" to ("أصفر" to "Yellow")
+    )
+    fun loadTheme(ctx: Context) {
+        val hex = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", "#A3E635") ?: "#A3E635"
+        LIME = try { Color.parseColor(hex) } catch (e: Exception) { Color.parseColor("#A3E635") }
+    }
+    fun saveTheme(ctx: Context, hex: String) {
+        ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("theme", hex).apply()
+        loadTheme(ctx)
+    }
     val BG = Color.parseColor("#060607")
     val GLASS_FILL = Color.argb(22, 255, 255, 255)
     val GLASS_STROKE = Color.argb(40, 255, 255, 255)
@@ -114,7 +128,7 @@ object Ui {
 /** Soft lime light along the edges of the screen, behind everything. */
 class GlowView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private fun a(alpha: Int) = Color.argb(alpha, 163, 230, 53)
+    private fun a(alpha: Int) = Color.argb(alpha, Color.red(Ui.LIME), Color.green(Ui.LIME), Color.blue(Ui.LIME))
 
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()

@@ -141,7 +141,7 @@ class MainActivity : Activity() {
     // Colors
     private val white = Color.parseColor("#F1F3F4")
     private val sub = Color.parseColor("#9AA0A6")
-    private val accent = Ui.LIME
+    private val accent get() = Ui.LIME
     private val red = Color.parseColor("#F28B82")
     private val green = Color.parseColor("#81C995")
     private val gold = Color.parseColor("#FDD663")
@@ -154,6 +154,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.load(this)
+        Ui.loadTheme(this)
         store = TaskStore(this)
         Reminders.ensureChannel(this)
         setContentView(buildScreen())
@@ -2460,6 +2461,7 @@ class MainActivity : Activity() {
         sectionTitle(L("عام", "General"))
         optionRow(L("اللغة", "Language"), if (Lang.isArabic) "العربية" else "English") { languageMenu() }
         optionRow(L("الخلفية", "Background"), if (hasBackground()) L("صورة", "Photo") else L("سودا", "Black")) { backgroundMenu() }
+        optionRow("🎨 " + L("لون التطبيق", "App color"), Ui.THEMES.firstOrNull { Color.parseColor(it.first) == Ui.LIME }?.second?.let { L(it.first, it.second) } ?: "") { themeMenu() }
 
         val problems = setupProblems()
         optionRow("🔔 " + L("الإشعارات توصل والتطبيق مقفول", "Notifications with the app closed"),
@@ -4048,6 +4050,34 @@ class MainActivity : Activity() {
     // ---------------- Background picture ----------------
 
     private fun bgFile() = File(filesDir, "background.jpg")
+
+    private fun themeMenu() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(4)) }
+        var dialog: Sheet? = null
+        for (rowItems in Ui.THEMES.chunked(4)) {
+            val r = LinearLayout(this).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+            for ((hex, names) in rowItems) {
+                val c = Color.parseColor(hex)
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener {
+                        Ui.saveTheme(this@MainActivity, hex)
+                        dialog?.dismiss()
+                        render()
+                    }
+                }
+                col.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
+                    background = Ui.shape(c, if (c == Ui.LIME) Color.WHITE else null, dp(23).toFloat(), 3f)
+                })
+                col.addView(label(L(names.first, names.second), 11f, sub).apply { setPadding(0, dp(4), 0, 0) })
+                r.addView(col)
+            }
+            box.addView(r)
+        }
+        dialog = Sheet.Builder(this).setTitle(L("لون التطبيق", "App color")).setView(box).show()
+    }
 
     private fun backgroundMenu() {
         Sheet.Builder(this)

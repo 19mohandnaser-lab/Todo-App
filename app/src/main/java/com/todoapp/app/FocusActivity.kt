@@ -126,12 +126,13 @@ class FocusActivity : Activity() {
     private lateinit var pause: TextView
     private lateinit var controls: View
     private var first = true
-    private val lime = Color.parseColor("#A3E635")
+    private val lime get() = Ui.LIME
     private val sky = Color.parseColor("#7DD3FC")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Lang.load(this)
+        Ui.loadTheme(this)
         if (StudyTimer.phase(this) == StudyTimer.IDLE) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.parseColor("#0A0A0A")))

@@ -9,6 +9,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -41,6 +42,17 @@ import android.widget.Toast
 import java.io.File
 import java.util.Calendar
 import java.util.Locale
+
+object ListContinuerHook {
+    /** Runs [action] after the text of [field] changes. */
+    fun after(field: EditText, action: () -> Unit) {
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) { action() }
+        })
+    }
+}
 
 class MainActivity : Activity() {
 
@@ -2916,14 +2928,34 @@ class MainActivity : Activity() {
             col.tag = full * pct / 100
             return col
         }
-        val leftCol = sideColumn(1)
-        val rightCol = sideColumn(2)
+        var leftCol = sideColumn(1)
+        var rightCol = sideColumn(2)
+        // The picture on the text's starting side (right for Arabic, left for English) lets the text flow under it.
+        val wrapCol = if (Lang.isArabic) rightCol else leftCol
+        if (Lang.isArabic) rightCol = null else leftCol = null
+        var bodyView: View = body
+        if (wrapCol != null) {
+            val width = wrapCol.tag as Int
+            val gap = dp(10)
+            val frame = FrameLayout(this).apply { layoutDirection = direction() }
+            frame.addView(body, FrameLayout.LayoutParams(-1, -2))
+            frame.addView(wrapCol, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.START))
+            fun apply() {
+                val lineH = body.lineHeight.coerceAtLeast(1)
+                val need = wrapCol.height + dp(8)
+                body.minHeight = need
+                applyTextWrap(body, (need + lineH - 1) / lineH, width + gap)
+            }
+            ListContinuerHook.after(body) { body.post { apply() } }
+            frame.post { apply(); body.post { apply() } }
+            bodyView = frame
+        }
         if (leftCol == null && rightCol == null) {
-            content.addView(body, matchWrap())
+            content.addView(bodyView, matchWrap())
         } else {
             val r = row().apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.TOP }
             leftCol?.let { r.addView(it, LinearLayout.LayoutParams(it.tag as Int, -2).apply { marginEnd = dp(10) }) }
-            r.addView(body, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(bodyView, LinearLayout.LayoutParams(0, -2, 1f))
             rightCol?.let { r.addView(it, LinearLayout.LayoutParams(it.tag as Int, -2).apply { marginStart = dp(10) }) }
             content.addView(r, matchWrap())
         }
@@ -2964,6 +2996,34 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         content.addView(tools, matchWrap(14))
         content.addView(label(L("بتتحفظ لوحدها", "Saved automatically"), 11f, sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }, matchWrap())
+    }
+
+    private class WrapSpan(private val lines: Int, private val margin: Int) : android.text.style.LeadingMarginSpan.LeadingMarginSpan2 {
+        override fun getLeadingMargin(first: Boolean) = margin
+        override fun getLeadingMarginLineCount() = lines
+        override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,
+                                       text: CharSequence, start: Int, end: Int, first: Boolean, layout: android.text.Layout) {}
+    }
+
+    /** Makes the first [totalLines] lines of the text leave [margin] pixels free, so a picture can sit there. */
+    private fun applyTextWrap(body: EditText, totalLines: Int, margin: Int) {
+        val ed = body.text ?: return
+        ed.getSpans(0, ed.length, WrapSpan::class.java).forEach { ed.removeSpan(it) }
+        val layout = body.layout
+        var remaining = totalLines
+        var start = 0
+        val text = ed.toString()
+        while (remaining > 0 && start <= text.length) {
+            val nl = text.indexOf('\n', start)
+            val end = if (nl < 0) text.length else nl + 1
+            if (end > start) ed.setSpan(WrapSpan(remaining, margin), start, end, android.text.Spannable.SPAN_PARAGRAPH)
+            val used = if (layout != null && end > start) {
+                layout.getLineForOffset((end - 1).coerceAtLeast(start)) - layout.getLineForOffset(start) + 1
+            } else 1
+            remaining -= maxOf(1, used)
+            if (nl < 0) break
+            start = end
+        }
     }
 
     /** Long-press on a picture in a note: move it up or down, or change its size. */

@@ -50,6 +50,10 @@ object AppSettings {
     fun cheerTo(ctx: Context): Int = prefs(ctx).getInt("cheerTo", 23 * 60)
     fun setCheerTo(ctx: Context, v: Int) = prefs(ctx).edit().putInt("cheerTo", v).apply()
 
+    /** Auto-delete old records: 0 = never, 7 = older than a week, 30 = older than a month. */
+    fun cleanupDays(ctx: Context): Int = prefs(ctx).getInt("cleanupDays", 0)
+    fun setCleanupDays(ctx: Context, v: Int) = prefs(ctx).edit().putInt("cleanupDays", v).apply()
+
     fun kahf(ctx: Context): Boolean = prefs(ctx).getBoolean("kahf", true)
     fun setKahf(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("kahf", on).apply()
 

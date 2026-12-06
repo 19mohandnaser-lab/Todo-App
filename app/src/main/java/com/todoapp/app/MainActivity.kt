@@ -663,6 +663,16 @@ class MainActivity : Activity() {
         flushHalf()
     }
 
+    /** Unfinished first; those with a bell/reminder time first by that time, then by deadline, then the rest. */
+    private fun taskOrder() = compareBy<Task>(
+        { it.done },
+        { if (it.reminderMin != null) 0 else if (store.effectiveDeadline(it, cats) != null) 1 else 2 },
+        { it.reminderMin ?: 9999 },
+        { store.effectiveDeadline(it, cats) ?: 9999 },
+        { !it.important },
+        { it.createdAt }
+    )
+
     private fun orderedCats() = cats.sortedWith(compareBy<Category>({ it.order }, { !it.fixed }))
 
     private fun moveCat(c: Category, by: Int) {
@@ -1074,7 +1084,7 @@ class MainActivity : Activity() {
 
         val list = tasks.filter { it.day == viewDay && it.catId == c.id }.let { l ->
             if (c.id == Cats.PRAYER) l.sortedWith(compareBy<Task>({ it.fixedKey == null }, { it.reminderMin ?: it.deadlineMin ?: 9999 }))
-            else l.sortedWith(compareBy<Task>({ it.done }, { !it.important }, { it.reminderMin ?: 9999 }, { it.createdAt }))
+            else l.sortedWith(taskOrder())
         }
         if (list.isEmpty()) {
             content.addView(label(L("مفيش مهام", "No tasks"), 14f, sub).apply {
@@ -1144,7 +1154,7 @@ class MainActivity : Activity() {
         val order = listOfNotNull(cat(Cats.PRAYER), cat(Cats.STUDY)) + cats.filter { !it.fixed }.sortedBy { it.order }
         for (c in order) {
             val inCat = dayTasks.filter { it.catId == c.id }
-                .sortedWith(compareBy<Task>({ it.done }, { it.reminderMin ?: it.deadlineMin ?: 9999 }, { it.createdAt }))
+                .sortedWith(taskOrder())
             if (inCat.isEmpty()) continue
             content.addView(label((if (c.fixed) "" else c.icon + "  ") + c.displayName(), 14f, Cats.colorOf(c), bold = true).apply {
                 setPadding(dp(4), dp(16), dp(4), dp(4))
@@ -1788,6 +1798,19 @@ class MainActivity : Activity() {
                 pickTime(L("تقف الساعة", "Stop at"), AppSettings.cheerTo(this)) { AppSettings.setCheerTo(this, it); Reminders.scheduleCheer(this); render() }
             }
         }
+        val cd = AppSettings.cleanupDays(this)
+        optionRow("🧹 " + L("مسح السجلات القديمة تلقائي", "Auto-delete old records"),
+            when (cd) { 7 -> L("كل أسبوع", "Weekly"); 30 -> L("كل شهر", "Monthly"); else -> L("لا تمسح", "Never") }) {
+            AlertDialog.Builder(this)
+                .setTitle(L("امسح المهام والملاحظات الأقدم من...", "Delete records older than..."))
+                .setItems(arrayOf(L("لا تمسح", "Never"), L("أسبوع", "A week"), L("شهر", "A month"))) { _, w ->
+                    AppSettings.setCleanupDays(this, intArrayOf(0, 7, 30)[w])
+                    if (w > 0) tasks = Daily.ensure(this)
+                    render()
+                }.show()
+        }
+        if (cd > 0) content.addView(label(L("بيمسح مهام اليوم اللي فات وملاحظات الأيام وأوقات المذاكرة القديمة. المهام المتكررة وعدّاد الصلاة مش بيتأثروا، وملاحظات قسم \"ملاحظات\" مش بتتمسح.",
+            "Removes old tasks, day notes and study times. Repeating tasks and the prayer streak are kept, and the Notes tab is untouched."), 11f, sub).apply { setPadding(dp(4), dp(4), dp(4), 0) })
         optionRow(L("ملخص الصبح", "Morning summary"), onOff(AppSettings.morningOn(this))) {
             AppSettings.setMorningOn(this, !AppSettings.morningOn(this)); Reminders.scheduleMorning(this); render()
         }

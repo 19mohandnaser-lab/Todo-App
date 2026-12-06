@@ -69,8 +69,22 @@ object Prayer {
         var day = Days.today()
         if (!complete(day)) day = Days.offset(day, -1)
         var count = 0
-        while (complete(day) && count < 3650) { count++; day = Days.offset(day, -1) }
+        while (count < 36500) {
+            if (day == carryEnd) { count += carryCount; break } // days already cleaned up are counted from here
+            if (!complete(day)) break
+            count++; day = Days.offset(day, -1)
+        }
         return count
+    }
+
+    /** Streak days that belong to records deleted by the auto-cleanup: they end on carryEnd. */
+    var carryEnd: String? = null
+    var carryCount = 0
+
+    fun loadCarry(ctx: Context) {
+        val p = ctx.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+        carryEnd = p.getString("carryEnd", null)
+        carryCount = p.getInt("carryCount", 0)
     }
 }
 
@@ -81,6 +95,12 @@ object Daily {
         val tasks = store.load()
         val today = Days.today()
         val tomorrow = Days.offset(today, 1)
+        val cleanup = AppSettings.cleanupDays(ctx)
+        if (cleanup > 0 && !store.wasAsked("clean_$today")) {
+            store.markAsked("clean_$today")
+            store.cleanOld(tasks, cleanup)
+        }
+        Prayer.loadCarry(ctx)
         var changed = store.createRepeatsFor(today, tasks)
         changed = store.createRepeatsFor(tomorrow, tasks) || changed
         changed = Prayer.ensureDay(ctx, today, tasks) || changed

@@ -251,6 +251,51 @@ class TaskStore(context: Context) {
         if (minutes > 0) prefs.edit().putInt("study_$day", studyMinutes(day) + minutes).apply()
     }
 
+    /**
+     * Deletes records older than [days]: old tasks, day notes, study minutes. The latest task of each
+     * repeating series stays so repeats keep going, and the prayer streak is remembered.
+     */
+    fun cleanOld(tasks: MutableList<Task>, days: Int) {
+        val today = Days.today()
+        val cutoff = Days.offset(today, -days)
+        val old = tasks.filter { it.day < cutoff }
+        if (old.isEmpty() && prefs.all.keys.none { dated(it)?.let { d -> d < cutoff } == true }) return
+
+        // Remember how many streak days are about to disappear.
+        val before = Days.offset(cutoff, -1)
+        fun complete(day: String) = Prayer.prayers.all { k -> tasks.any { it.day == day && it.fixedKey == k && it.done } }
+        var count = 0
+        var d = before
+        while (count < 36500) {
+            if (d == Prayer.carryEnd) { count += Prayer.carryCount; break }
+            if (!complete(d)) break
+            count++; d = Days.offset(d, -1)
+        }
+        if (count > 0) {
+            prefs.edit().putString("carryEnd", before).putInt("carryCount", count).apply()
+        } else if (Prayer.carryEnd != null && Prayer.carryEnd!! < cutoff) {
+            prefs.edit().remove("carryEnd").remove("carryCount").apply()
+        }
+
+        val keep = tasks.filter { it.repeat != Repeat.NONE }.groupBy { it.seriesId }
+            .mapNotNull { (_, l) -> l.maxByOrNull { it.day }?.id }.toSet()
+        tasks.removeAll { it.day < cutoff && it.id !in keep }
+        save(tasks)
+
+        val ed = prefs.edit()
+        for (k in prefs.all.keys) {
+            val day = dated(k) ?: continue
+            if (day < cutoff) ed.remove(k)
+        }
+        ed.apply()
+    }
+
+    /** The date at the end of a per-day setting key like "study_2026-12-05", or null. */
+    private fun dated(key: String): String? {
+        val m = Regex("""^(study|daynote|deadline|asked_repeat|asked_clean)_?(\d{4}-\d{2}-\d{2})$""").find(key)
+        return m?.groupValues?.get(2)
+    }
+
     /** Today's copies of tasks set to repeat. Returns true if anything was added. */
     fun createRepeatsFor(day: String, tasks: MutableList<Task>): Boolean {
         var changed = false

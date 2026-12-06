@@ -120,7 +120,9 @@ class AdhanService : Service() {
         } catch (e: Exception) {
             stopSelf(); return START_NOT_STICKY
         }
+        val custom = intent?.getLongExtra("limitMs", 0L) ?: 0L
         val limit = when {
+            custom > 0 -> custom
             preview -> 12_000L
             AppSettings.adhanFull(this) -> 6 * 60_000L
             else -> 35_000L

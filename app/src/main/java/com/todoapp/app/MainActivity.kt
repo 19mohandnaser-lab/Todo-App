@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private val reqAdhanFile = 18
     private val reqNoteImage = 19
     private val reqNotePdf = 20
+    private val reqMemoAudio = 21
     private var pdfFolderId: String? = null
 
     private lateinit var store: TaskStore
@@ -2288,8 +2289,9 @@ class MainActivity : Activity() {
             }
             val col = column()
             col.addView(label(m.text, 15f).apply { maxLines = 3 })
-            val info = Days.timeLabel(m.minute) + " · " + (if (m.daily) L("كل يوم", "Daily") else (m.day?.let { Days.dayLabel(it) } ?: "")) +
-                (if (m.voice) " · 🔊" else "")
+            val info = Days.timeLabel(m.minute) + " · " + (if (m.daily && m.everyH > 0) L("كل ${m.everyH} ساعة لحد ${Days.timeLabel(maxOf(m.untilMin, m.minute))}", "every ${m.everyH} h")
+                    else if (m.daily) L("كل يوم", "Daily") else (m.day?.let { Days.dayLabel(it) } ?: "")) +
+                (if (m.audio != null) " · 🎵" else if (m.voice) " · 🔊" else "")
             col.addView(label(info, 12f, pink).apply { setPadding(0, dp(4), 0, 0) })
             card.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
             card.addView(label(if (m.on) "●" else "○", 22f, if (m.on) green else sub).apply {
@@ -2358,12 +2360,11 @@ class MainActivity : Activity() {
         content.addView(timePickerView(m.minute) { m.minute = it }, matchWrap())
 
         sectionTitle(L("تتكرر؟", "Repeat?"))
-        content.addView(choiceCard("🔁", L("كل يوم", "Every day"), null, m.daily, pink) {
-            m.text = input.text.toString(); m.daily = true; render()
-        }, matchWrap(6))
-        content.addView(choiceCard("1️⃣", L("مرة واحدة", "Once"), if (!m.daily) Days.dayLabel(m.day ?: today) else null, !m.daily, pink) {
-            m.text = input.text.toString()
-            if (m.daily) { m.daily = false; if (m.day == null) m.day = today; render() }
+        fun keep() { m.text = input.text.toString() }
+        content.addView(choiceCard("1️⃣", L("لا تتكرر (مرة واحدة)", "Don't repeat (once)"),
+            if (!m.daily) Days.dayLabel(m.day ?: today) + L(" · دوس تاني تغيّر اليوم", " · tap again to change the day") else null, !m.daily, pink) {
+            keep()
+            if (m.daily) { m.daily = false; m.everyH = 0; if (m.day == null) m.day = today; render() }
             else {
                 val cal = Days.calendarOf(m.day ?: today)
                 val dlg = DatePickerDialog(this, { _, y, mo, d ->
@@ -2373,18 +2374,57 @@ class MainActivity : Activity() {
                 dlg.show()
             }
         }, matchWrap(6))
+        content.addView(choiceCard("🔁", L("كل يوم في الميعاد ده", "Every day at this time"), null, m.daily && m.everyH == 0, pink) {
+            keep(); m.daily = true; m.everyH = 0; render()
+        }, matchWrap(6))
+        content.addView(choiceCard("⏱", L("كل كام ساعة في اليوم", "Every few hours, each day"),
+            if (m.everyH > 0) L("كل ${m.everyH} ساعة، من ${Days.timeLabel(m.minute)} لحد ${Days.timeLabel(maxOf(m.untilMin, m.minute))}",
+                "Every ${m.everyH} h, ${Days.timeLabel(m.minute)} to ${Days.timeLabel(maxOf(m.untilMin, m.minute))}") else null,
+            m.daily && m.everyH > 0, pink) {
+            keep(); m.daily = true; if (m.everyH == 0) m.everyH = 1; render()
+        }, matchWrap(6))
+        if (m.daily && m.everyH > 0) {
+            val chips = row()
+            listOf(1, 2, 3, 4, 6, 8).forEach { h ->
+                val on = m.everyH == h
+                chips.addView(label(if (h == 1) L("كل ساعة", "Hourly") else L("كل $h ساعات", "Every $h h"), 13f, if (on) Color.BLACK else white).apply {
+                    setPadding(dp(14), dp(8), dp(14), dp(8))
+                    background = rounded(if (on) pink else Color.TRANSPARENT, if (on) null else sub, radius = 18)
+                    setOnClickListener { keep(); m.everyH = h; render() }
+                }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+            }
+            content.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }, matchWrap(8))
+            content.addView(label("⏰ " + L("آخر تذكير الساعة ", "Last one at ") + Days.timeLabel(maxOf(m.untilMin, m.minute)) + "  ✎", 14f, pink).apply {
+                setPadding(dp(4), dp(10), dp(4), dp(4))
+                setOnClickListener { keep(); pickTime(L("آخر تذكير", "Last reminder"), maxOf(m.untilMin, m.minute)) { m.untilMin = it; render() } }
+            })
+        }
 
-        sectionTitle(L("الصوت", "Voice"))
-        content.addView(choiceCard("🔔", L("إشعار مكتوب بس", "Text notification only"), null, !m.voice, pink) {
-            m.text = input.text.toString(); m.voice = false; render()
+        sectionTitle(L("الصوت", "Sound"))
+        content.addView(choiceCard("🔔", L("إشعار مكتوب بس", "Text notification only"), null, !m.voice && m.audio == null, pink) {
+            keep(); m.voice = false; m.audio = null; render()
         }, matchWrap(6))
         content.addView(choiceCard("🔊", L("وكمان تتقري بصوت", "Also read it out loud"), L("بصوت الموبايل، حتى والتطبيق مقفول", "Phone voice, even with the app closed"), m.voice, pink) {
-            m.text = input.text.toString(); m.voice = true; render()
+            keep(); m.voice = true; m.audio = null; render()
         }, matchWrap(6))
-        if (m.voice) {
+        content.addView(choiceCard("🎵", L("ملف صوت من الموبايل", "A sound file from the phone"),
+            m.audio?.let { it.substringAfter("_").substringBeforeLast(".") + L(" · دوس لتغييره", " · tap to change") } ?: L("mp3 أو أي ملف صوت، زي ذكر مسجّل", "mp3 or any audio, like a recorded dhikr"),
+            m.audio != null, pink) {
+            keep()
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*" }
+            try {
+                @Suppress("DEPRECATION")
+                startActivityForResult(pick, reqMemoAudio)
+            } catch (e: ActivityNotFoundException) { Toast.makeText(this, L("مش لاقي ملفات", "No file picker"), Toast.LENGTH_LONG).show() }
+        }, matchWrap(6))
+        if (m.voice || m.audio != null) {
             content.addView(label("▶  " + L("اسمعها", "Listen"), 14f, pink).apply {
                 setPadding(dp(4), dp(8), dp(4), dp(4))
-                setOnClickListener { val t = input.text.toString().trim(); if (t.isNotEmpty()) Memos.speak(this@MainActivity, t) }
+                setOnClickListener {
+                    val f = m.audio?.let { java.io.File(Memos.dir(this@MainActivity), it) }?.takeIf { it.exists() }
+                    if (f != null) Memos.playFile(this@MainActivity, f)
+                    else { val t = input.text.toString().trim(); if (t.isNotEmpty()) Memos.speak(this@MainActivity, t) }
+                }
             })
         }
 
@@ -3045,6 +3085,12 @@ class MainActivity : Activity() {
                     Toast.makeText(this, L("اتضاف الأذان ✔", "Adhan added ✔"), Toast.LENGTH_LONG).show()
                     render()
                 }
+            }
+            reqMemoAudio -> {
+                val uri = data.data ?: return
+                val name = try { Memos.addAudio(this, uri) } catch (e: Exception) { null }
+                if (name == null) Toast.makeText(this, L("مقدرتش أفتح الملف ده", "Couldn't open that file"), Toast.LENGTH_LONG).show()
+                else { memoDraft?.audio = name; memoDraft?.voice = false; render() }
             }
             reqNoteImage -> {
                 val uri = data.data ?: return

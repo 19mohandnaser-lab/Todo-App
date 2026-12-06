@@ -15,17 +15,29 @@ class Memo(
     var daily: Boolean = true,
     var day: String? = null,     // for a one-time memo
     var voice: Boolean = false,
-    var on: Boolean = true
+    var on: Boolean = true,
+    var everyH: Int = 0,          // repeat every N hours (0 = no), from the chosen time until untilMin, each day
+    var untilMin: Int = 23 * 60,
+    var audio: String? = null     // a sound file chosen by the user, in files/memos
 ) {
     fun toJson(): JSONObject = JSONObject().put("id", id).put("text", text).put("minute", minute)
         .put("daily", daily).put("day", day ?: "").put("voice", voice).put("on", on)
+        .put("everyH", everyH).put("untilMin", untilMin).put("audio", audio ?: "")
 
     /** When it fires next, or null if it won't. */
     fun nextAt(): Long? {
         if (!on) return null
         val now = System.currentTimeMillis()
         val today = Days.today()
-        return if (daily) {
+        return if (daily && everyH > 0) {
+            var m = minute
+            while (m <= maxOf(untilMin, minute)) {
+                val t = Days.millis(today, m)
+                if (t > now) return t
+                m += everyH * 60
+            }
+            Days.millis(Days.offset(today, 1), minute)
+        } else if (daily) {
             val t = Days.millis(today, minute)
             if (t > now) t else Days.millis(Days.offset(today, 1), minute)
         } else {
@@ -37,7 +49,8 @@ class Memo(
     companion object {
         fun fromJson(o: JSONObject) = Memo(
             o.getString("id"), o.optString("text"), o.optInt("minute"), o.optBoolean("daily", true),
-            o.optString("day").takeIf { it.isNotEmpty() }, o.optBoolean("voice"), o.optBoolean("on", true)
+            o.optString("day").takeIf { it.isNotEmpty() }, o.optBoolean("voice"), o.optBoolean("on", true),
+            o.optInt("everyH"), o.optInt("untilMin", 23 * 60), o.optString("audio").takeIf { it.isNotEmpty() }
         )
     }
 }
@@ -70,9 +83,30 @@ object Memos {
         val m = list.firstOrNull { it.id == id } ?: return
         if (!m.on) return
         Reminders.notify(ctx, id.hashCode() + 12, Lang.t("🤍 ذكّرني", "🤍 Reminder"), m.text)
-        if (m.voice) speak(ctx, m.text)
+        val file = m.audio?.let { java.io.File(dir(ctx), it) }?.takeIf { it.exists() }
+        if (file != null) playFile(ctx, file) else if (m.voice) speak(ctx, m.text)
         if (!m.daily) m.on = false
         save(ctx, list)
+    }
+
+    fun dir(ctx: Context) = java.io.File(ctx.filesDir, "memos").apply { mkdirs() }
+
+    /** Copies a picked audio file into the app and returns its name. */
+    fun addAudio(ctx: Context, uri: android.net.Uri): String? {
+        var name = "memo_${System.currentTimeMillis()}.mp3"
+        ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0)?.takeIf { it.isNotBlank() }?.let { name = System.currentTimeMillis().toString() + "_" + it.replace("/", "_") }
+        }
+        val f = java.io.File(dir(ctx), name)
+        ctx.contentResolver.openInputStream(uri)?.use { i -> f.outputStream().use { i.copyTo(it) } } ?: return null
+        return name
+    }
+
+    fun playFile(ctx: Context, f: java.io.File) {
+        val i = Intent(ctx, AdhanService::class.java).putExtra("path", f.path).putExtra("limitMs", 90_000L)
+        try {
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i) else ctx.startService(i)
+        } catch (e: Exception) { }
     }
 
     /** Reads text out loud with the phone's voice, even with the app closed. */

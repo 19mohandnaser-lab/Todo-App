@@ -1819,7 +1819,8 @@ class MainActivity : Activity() {
             background = rounded(tinted(color, 0.14f), radius = 18)
         }
         card.addView(label(when (phase) {
-            StudyTimer.STUDY -> L("مذاكرة", "Studying") + StudyTimer.taskTitle(this).let { if (it.isBlank()) "" else " · $it" }
+            StudyTimer.STUDY -> L("مذاكرة", "Studying") + StudyTimer.subject(this).let { if (it.isBlank()) "" else " · $it" } +
+                StudyTimer.taskTitle(this).let { if (it.isBlank()) "" else " · $it" }
             StudyTimer.BREAK -> L("راحة ☕", "Break ☕")
             else -> L("مؤقت المذاكرة", "Study timer")
         }, 14f, sub).apply { gravity = Gravity.CENTER })
@@ -1841,6 +1842,13 @@ class MainActivity : Activity() {
         }
 
         if (phase == StudyTimer.IDLE) {
+            val subj = StudyTimer.subject(this)
+            card.addView(label("📚 " + (if (subj.isBlank()) L("اختار المادة", "Choose the subject") else L("المادة: ", "Subject: ") + subj) + "  ✎", 14f, accent).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = rounded(Color.TRANSPARENT, withAlpha(color, 0.5f), radius = 18)
+                setOnClickListener { subjectPicker() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10) })
             card.addView(slider(L("وقت المذاكرة", "Study time"), StudyTimer.studyMin(this), StudyTimer.MAX_STUDY) {
                 StudyTimer.setStudyMin(this, it); updateTimerLabel()
             }, matchWrap(14))
@@ -2216,6 +2224,42 @@ class MainActivity : Activity() {
         return box
     }
 
+    /** Pick what you're studying: the minutes then count for that subject. */
+    private fun subjectPicker() {
+        val list = StudyTimer.knownSubjects(this)
+        val cur = StudyTimer.subject(this)
+        val items = mutableListOf<String>()
+        list.forEach { items.add((if (it == cur) "✔  " else "") + it) }
+        items.add("+ " + L("مادة جديدة", "New subject"))
+        items.add("— " + L("من غير مادة", "No subject"))
+        Sheet.Builder(this)
+            .setTitle("📚 " + L("بتذاكر إيه؟", "What are you studying?"))
+            .setItems(items.toTypedArray()) { _, w ->
+                when {
+                    w < list.size -> { StudyTimer.setSubject(this, list[w]); render() }
+                    w == list.size -> {
+                        val input = EditText(this).apply {
+                            hint = L("اسم المادة", "Subject name"); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+                            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                        }
+                        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); addView(input) }
+                        val dlg = Sheet.Builder(this).setTitle(L("مادة جديدة", "New subject")).setView(box)
+                            .setPositiveButton(L("حفظ", "Save"), null).setNegativeButton(L("إلغاء", "Cancel"), null).create()
+                        dlg.setOnShowListener {
+                            dlg.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                                val n = input.text.toString().trim()
+                                if (n.isEmpty()) { input.error = L("اكتب الاسم", "Enter a name"); return@setOnClickListener }
+                                StudyTimer.addSubject(this, n); StudyTimer.setSubject(this, n)
+                                dlg.dismiss(); render()
+                            }
+                        }
+                        dlg.show()
+                    }
+                    else -> { StudyTimer.setSubject(this, ""); render() }
+                }
+            }.show()
+    }
+
     private fun goalPicker() {
         val opts = listOf(0, 5, 10, 15, 20, 25, 30, 40)
         val cur = AppSettings.studyGoal(this)
@@ -2277,6 +2321,24 @@ class MainActivity : Activity() {
             content.addView(card, matchWrap())
         }
         dayBars(L("المذاكرة كل يوم", "Study each day"), studyMins) { Days.minutesLabel(it) }
+        val perSubject = mutableMapOf<String, Int>()
+        days.forEach { d -> store.subjectMinutes(d).forEach { (k, v) -> perSubject[k] = (perSubject[k] ?: 0) + v } }
+        if (perSubject.isNotEmpty()) {
+            sectionTitle(L("المذاكرة حسب المادة", "Study by subject"))
+            val box = column().apply { setPadding(dp(14), dp(12), dp(14), dp(12)); background = rounded(cardColor()) }
+            val top = perSubject.values.max()
+            perSubject.entries.sortedByDescending { it.value }.forEach { (name, mins) ->
+                val r = row().apply { setPadding(0, dp(5), 0, dp(5)); gravity = Gravity.CENTER_VERTICAL }
+                r.addView(label(name, 14f), LinearLayout.LayoutParams(dp(90), -2))
+                val barBox = FrameLayout(this)
+                barBox.addView(View(this).apply { background = rounded(accent, radius = 5) },
+                    FrameLayout.LayoutParams(0, dp(10)).also { lp -> barBox.post { lp.width = maxOf(dp(6), barBox.width * mins / top); barBox.requestLayout() } })
+                r.addView(barBox, LinearLayout.LayoutParams(0, dp(10), 1f).apply { marginStart = dp(8); marginEnd = dp(8) })
+                r.addView(label(Days.minutesLabel(mins), 12f, sub))
+                box.addView(r)
+            }
+            content.addView(box, matchWrap(6))
+        }
         dayBars(L("الصلوات كل يوم (من 5)", "Prayers each day (of 5)"),
             days.map { d -> tasks.count { it.day == d && it.fixedKey in Prayer.prayers && it.done } }) { "$it" }
 

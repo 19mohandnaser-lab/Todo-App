@@ -25,6 +25,26 @@ object StudyTimer {
     fun setStudyMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("studyMin", v.coerceIn(5, MAX_STUDY)).apply()
     fun setBreakMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("breakMin", v.coerceIn(5, MAX_BREAK)).apply()
 
+    /** The subject you're studying now (kept until you change it). Its minutes are counted per subject. */
+    fun subject(ctx: Context): String = prefs(ctx).getString("subject", "") ?: ""
+    fun setSubject(ctx: Context, v: String) = prefs(ctx).edit().putString("subject", v).apply()
+
+    /** Subjects to pick from: ones you typed, exam subjects, flashcard decks. */
+    fun knownSubjects(ctx: Context): List<String> {
+        val own = runCatching {
+            val a = org.json.JSONArray(ctx.getSharedPreferences("tasks", Context.MODE_PRIVATE).getString("subjects", "[]"))
+            List(a.length()) { a.getString(it) }
+        }.getOrDefault(emptyList())
+        return (own + Exams.load(ctx).map { it.subject } + Flash.decks(ctx).map { it.name })
+            .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
+
+    fun addSubject(ctx: Context, name: String) {
+        val p = ctx.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+        val a = runCatching { org.json.JSONArray(p.getString("subjects", "[]")) }.getOrDefault(org.json.JSONArray())
+        if ((0 until a.length()).none { a.getString(it) == name }) { a.put(name); p.edit().putString("subjects", a.toString()).apply() }
+    }
+
     fun start(ctx: Context, taskTitle: String = "") {
         val now = System.currentTimeMillis()
         val end = now + studyMin(ctx) * 60_000L
@@ -59,7 +79,7 @@ object StudyTimer {
     fun stop(ctx: Context) {
         if (phase(ctx) == STUDY) {
             val studiedMs = studyMin(ctx) * 60_000L - remainingMs(ctx)
-            TaskStore(ctx).addStudyMinutes(Days.today(), (studiedMs / 60_000L).toInt().coerceAtLeast(0))
+            TaskStore(ctx).addStudyMinutes(Days.today(), (studiedMs / 60_000L).toInt().coerceAtLeast(0), subject(ctx))
         }
         prefs(ctx).edit().putString("phase", IDLE).putLong("endAt", 0L).putBoolean("paused", false).apply()
         Reminders.cancelTimer(ctx)
@@ -70,7 +90,7 @@ object StudyTimer {
         if (isPaused(ctx)) return
         when (phase(ctx)) {
             STUDY -> {
-                TaskStore(ctx).addStudyMinutes(Days.today(), studyMin(ctx))
+                TaskStore(ctx).addStudyMinutes(Days.today(), studyMin(ctx), subject(ctx))
                 val now = System.currentTimeMillis()
                 val end = now + breakMin(ctx) * 60_000L
                 prefs(ctx).edit().putString("phase", BREAK).putLong("endAt", end).putLong("startedAt", now).putBoolean("paused", false).apply()

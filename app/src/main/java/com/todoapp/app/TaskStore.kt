@@ -247,8 +247,21 @@ class TaskStore(context: Context) {
     fun markAsked(key: String) { prefs.edit().putBoolean("asked_$key", true).apply() }
 
     fun studyMinutes(day: String): Int = prefs.getInt("study_$day", 0)
-    fun addStudyMinutes(day: String, minutes: Int) {
-        if (minutes > 0) prefs.edit().putInt("study_$day", studyMinutes(day) + minutes).apply()
+    fun addStudyMinutes(day: String, minutes: Int, subject: String? = null) {
+        if (minutes <= 0) return
+        prefs.edit().putInt("study_$day", studyMinutes(day) + minutes).apply()
+        if (!subject.isNullOrBlank()) {
+            val map = subjectMinutes(day).toMutableMap()
+            map[subject] = (map[subject] ?: 0) + minutes
+            val o = org.json.JSONObject(); map.forEach { (k, v) -> o.put(k, v) }
+            prefs.edit().putString("subj_$day", o.toString()).apply()
+        }
+    }
+
+    /** Minutes studied per subject on a day. */
+    fun subjectMinutes(day: String): Map<String, Int> {
+        val o = runCatching { org.json.JSONObject(prefs.getString("subj_$day", "{}") ?: "{}") }.getOrDefault(org.json.JSONObject())
+        return o.keys().asSequence().associateWith { o.getInt(it) }
     }
 
     /**

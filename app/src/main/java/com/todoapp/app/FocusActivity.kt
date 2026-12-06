@@ -256,6 +256,7 @@ class FocusActivity : Activity() {
             bar.invalidate()
             val title = StudyTimer.taskTitle(this@FocusActivity)
             label.text = (if (isBreak) Lang.t("راحة ☕", "Break ☕") else Lang.t("مذاكرة", "Studying") +
+                StudyTimer.subject(this@FocusActivity).let { if (it.isBlank()) "" else " · $it" } +
                 (if (title.isBlank()) "" else " · $title")) + (if (paused) "   ⏸" else "")
             pause.text = if (paused) Lang.t("كمّل", "Resume") else Lang.t("إيقاف مؤقت", "Pause")
             handler.postDelayed(this, 250)

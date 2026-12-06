@@ -250,7 +250,8 @@ object Reminders {
     private fun apptIntent(ctx: Context, a: Appointment): PendingIntent =
         broadcast(ctx, ACTION_APPT, a.id, a.title, a.id.hashCode() + 7)
 
-    fun scheduleAppointment(ctx: Context, a: Appointment, at: Long) = setAlarm(ctx, at, apptIntent(ctx, a))
+    fun scheduleAppointment(ctx: Context, a: Appointment, at: Long) =
+        if (a.ring) setAlarmClock(ctx, at, apptIntent(ctx, a)) else setAlarm(ctx, at, apptIntent(ctx, a))
 
     fun cancelAppointment(ctx: Context, a: Appointment) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -453,8 +454,9 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.ACTION_DAILY -> Daily.ensure(ctx)
             Reminders.ACTION_APPT -> {
                 val a = Appointments.load(ctx).firstOrNull { it.id == id } ?: return
-                val (t, text) = Cheer.appointment(a.title, Days.timeLabel(a.minute), a.special, Appointments.REMIND_BEFORE)
-                Reminders.notify(ctx, a.id.hashCode() + 8, t, text)
+                val (t, text) = Cheer.appointment(a.title, Days.timeLabel(a.minute), a.special, a.before)
+                if (a.ring) Reminders.ringAlarm(ctx, a.id, t + " · " + a.title)
+                else Reminders.notify(ctx, a.id.hashCode() + 8, t, text)
                 Appointments.scheduleAll(ctx)
             }
             Reminders.ACTION_TIMER -> StudyTimer.onPhaseEnd(ctx)

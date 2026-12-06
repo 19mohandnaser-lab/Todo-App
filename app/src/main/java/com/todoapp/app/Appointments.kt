@@ -16,7 +16,9 @@ class Appointment(
     var day: String? = null,               // one-time date "yyyy-MM-dd"
     var weekdays: MutableSet<Int> = mutableSetOf(), // Calendar.SUNDAY..SATURDAY when weekly
     var special: Boolean = false,
-    var remind: Boolean = true
+    var remind: Boolean = true,
+    var before: Int = 15,                  // minutes before the appointment to remind
+    var ring: Boolean = false              // ring like an alarm clock instead of a plain notification
 ) {
     val weekly get() = weekdays.isNotEmpty()
 
@@ -25,7 +27,7 @@ class Appointment(
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id); put("title", title); put("minute", minute); put("day", day ?: "")
         put("weekdays", JSONArray().apply { weekdays.forEach { put(it) } })
-        put("special", special); put("remind", remind)
+        put("special", special); put("remind", remind); put("before", before); put("ring", ring)
     }
 
     companion object {
@@ -35,7 +37,8 @@ class Appointment(
                 id = o.getString("id"), title = o.optString("title"), minute = o.optInt("minute"),
                 day = o.optString("day", "").ifEmpty { null },
                 weekdays = MutableList(wd.length()) { wd.getInt(it) }.toMutableSet(),
-                special = o.optBoolean("special"), remind = o.optBoolean("remind", true)
+                special = o.optBoolean("special"), remind = o.optBoolean("remind", true),
+                before = o.optInt("before", 15), ring = o.optBoolean("ring", false)
             )
         }
     }
@@ -69,7 +72,7 @@ object Appointments {
             if (!a.remind) continue
             for (d in listOf(today, Days.offset(today, 1))) {
                 if (!a.occursOn(d)) continue
-                val at = Days.millis(d, a.minute) - REMIND_BEFORE * 60_000L
+                val at = Days.millis(d, a.minute) - a.before * 60_000L
                 if (at > System.currentTimeMillis()) { Reminders.scheduleAppointment(ctx, a, at); break }
             }
         }

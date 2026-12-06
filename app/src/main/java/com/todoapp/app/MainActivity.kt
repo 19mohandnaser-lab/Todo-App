@@ -65,6 +65,7 @@ class MainActivity : Activity() {
     private val EDIT = "edit" // one setting of a task, arg = "taskId|field"
     private val SETUP = "setup" // making sure notifications arrive with the app closed
     private val TRASH = "trash"
+    private val SCHEDULE = "schedule"
     private val ARRANGE = "arrange"
     private val NOTES = "notes"
     private val NFOLDER = "nfolder" // arg = folder id
@@ -499,7 +500,7 @@ class MainActivity : Activity() {
 
     private fun renderNav() {
         nav.removeAllViews()
-        val selected = when (screen.kind) { STATS -> STATS; SETTINGS, SETUP, TRASH -> SETTINGS; MEMOS, MEMO -> MEMOS; NOTES, NFOLDER, NOTE -> NOTES; else -> HOME }
+        val selected = when (screen.kind) { STATS -> STATS; SETTINGS, SETUP, TRASH, SCHEDULE -> SETTINGS; MEMOS, MEMO -> MEMOS; NOTES, NFOLDER, NOTE -> NOTES; else -> HOME }
         val items = listOf(
             Triple(HOME, "▦", L("الرئيسية", "Home")),
             Triple(NOTES, "📝", L("ملاحظات", "Notes")),
@@ -585,6 +586,7 @@ class MainActivity : Activity() {
             EDIT -> renderEditor(screen.arg ?: "")
             SETUP -> renderSetup()
             TRASH -> renderTrash()
+            SCHEDULE -> renderSchedule()
             MEMOS -> renderMemos()
             ARRANGE -> renderArrange()
             NOTES -> renderNotes()
@@ -828,7 +830,10 @@ class MainActivity : Activity() {
 
     private fun appointmentStrip() {
         val list = Appointments.on(appts, viewDay)
-        content.addView(label(L("المواعيد", "Appointments"), 13f, sub).apply { setPadding(dp(4), dp(10), dp(4), dp(6)) })
+        val apHead = row().apply { setPadding(dp(4), dp(10), dp(4), dp(6)) }
+        apHead.addView(label(L("المواعيد", "Appointments"), 13f, sub), LinearLayout.LayoutParams(0, -2, 1f))
+        apHead.addView(label("📅 " + L("جدول الحصص", "Class schedule"), 13f, accent).apply { setOnClickListener { go(Screen(SCHEDULE)) } })
+        content.addView(apHead, matchWrap())
         val strip = row().apply { layoutDirection = direction(); gravity = Gravity.TOP }
         val now = Days.nowMinute()
         for (a in list) {
@@ -856,17 +861,58 @@ class MainActivity : Activity() {
         }, matchWrap())
     }
 
+    /** Weekly class timetable: every weekly appointment under its day. Tap to edit; each rings before it starts. */
+    private fun renderSchedule() {
+        header(L("جدول الحصص", "Class schedule"), showBack = true)
+        content.addView(label(L("اللي بتحطه هنا بيتكرر كل أسبوع، والمنبه بيرن قبل الحصة (نص ساعة تلقائي).",
+            "Everything here repeats weekly and rings before it starts (30 min by default)."), 13f, sub).apply { setPadding(0, dp(6), 0, dp(4)) })
+        val order = listOf(Calendar.SATURDAY, Calendar.SUNDAY, Calendar.MONDAY, Calendar.TUESDAY,
+            Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
+        for (d in order) {
+            val list = appts.filter { it.weekly && d in it.weekdays }.sortedBy { it.minute }
+            val head = row().apply { setPadding(dp(4), dp(16), dp(4), dp(6)) }
+            head.addView(label(weekdayFull(d), 14f, accent, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            head.addView(label("+ " + L("حصة", "Class"), 13f, sub).apply {
+                setOnClickListener { newClassOn(d) }
+            })
+            content.addView(head, matchWrap())
+            if (list.isEmpty()) content.addView(label(L("مفيش حصص", "No classes"), 12f, sub).apply { setPadding(dp(4), 0, 0, 0) })
+            for (a in list) {
+                val r = row().apply {
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = rounded(cardColor())
+                    setOnClickListener { appointmentDialog(a) }
+                }
+                r.addView(label(Days.timeLabel(a.minute), 14f, accent, bold = true).apply { setPadding(0, 0, dp(12), 0) })
+                r.addView(label(a.title, 15f), LinearLayout.LayoutParams(0, -2, 1f))
+                r.addView(label(if (!a.remind) "🔕" else (if (a.ring) "⏰ " else "🔔 ") + a.before + L(" د", "m"), 12f, sub))
+                content.addView(r, matchWrap(6))
+            }
+        }
+    }
+
+    private fun weekdayFull(d: Int) = when (d) {
+        Calendar.SATURDAY -> L("السبت", "Saturday"); Calendar.SUNDAY -> L("الحد", "Sunday"); Calendar.MONDAY -> L("الاتنين", "Monday")
+        Calendar.TUESDAY -> L("التلات", "Tuesday"); Calendar.WEDNESDAY -> L("الأربع", "Wednesday"); Calendar.THURSDAY -> L("الخميس", "Thursday")
+        else -> L("الجمعة", "Friday")
+    }
+
+    /** A new weekly class pre-set to that weekday. */
+    private fun newClassOn(weekday: Int) {
+        appointmentDialog(null, presetWeekday = weekday)
+    }
+
     private fun weekdayName(d: Int) = when (d) {
         Calendar.SATURDAY -> L("سبت", "Sat"); Calendar.SUNDAY -> L("حد", "Sun"); Calendar.MONDAY -> L("اتنين", "Mon")
         Calendar.TUESDAY -> L("تلات", "Tue"); Calendar.WEDNESDAY -> L("أربع", "Wed"); Calendar.THURSDAY -> L("خميس", "Thu")
         else -> L("جمعة", "Fri")
     }
 
-    private fun appointmentDialog(existing: Appointment?) {
+    private fun appointmentDialog(existing: Appointment?, presetWeekday: Int? = null) {
         var minute = existing?.minute ?: ((Days.nowMinute() / 60 + 1) * 60).coerceAtMost(23 * 60)
         var onceDay = existing?.day ?: viewDay
-        val weekdays = existing?.weekdays?.toMutableSet() ?: mutableSetOf(Days.weekday(viewDay))
-        var weekly = existing?.weekly ?: false
+        val weekdays = existing?.weekdays?.toMutableSet() ?: mutableSetOf(presetWeekday ?: Days.weekday(viewDay))
+        var weekly = existing?.weekly ?: (presetWeekday != null)
 
         val box = column().apply {
             setPadding(dp(22), dp(8), dp(22), dp(4))
@@ -941,15 +987,27 @@ class MainActivity : Activity() {
 
         var specialOn = existing?.special ?: false
         var remindOn = existing?.remind ?: true
+        var beforeMin = existing?.before ?: 30
+        var ringOn = existing?.ring ?: true
         val flags = row().apply { setPadding(0, dp(12), 0, 0) }
+        val beforeRow = row().apply { setPadding(0, dp(8), 0, 0) }
         fun paintFlags() {
             flags.removeAllViews()
             flags.addView(Ui.chip(this, "⭐ " + L("معاد مميز", "Special"), specialOn) { specialOn = !specialOn; paintFlags() },
                 LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
-            flags.addView(Ui.chip(this, "🔔 " + L("فكّرني قبلها بربع ساعة", "Remind 15 min before"), remindOn) { remindOn = !remindOn; paintFlags() })
+            flags.addView(Ui.chip(this, "🔔 " + L("فكّرني قبلها", "Remind before"), remindOn) { remindOn = !remindOn; paintFlags() },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            flags.addView(Ui.chip(this, "⏰ " + L("يرن زي المنبه", "Ring like an alarm"), ringOn) { ringOn = !ringOn; paintFlags() })
+            beforeRow.removeAllViews()
+            beforeRow.visibility = if (remindOn) View.VISIBLE else View.GONE
+            listOf(5, 15, 30, 60).forEach { v ->
+                beforeRow.addView(Ui.chip(this, if (v == 60) L("ساعة", "1 hour") else L("$v د", "$v min"), beforeMin == v) { beforeMin = v; paintFlags() },
+                    LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            }
         }
         paintFlags()
         box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(flags) })
+        box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(beforeRow) })
 
         val builder = Sheet.Builder(this)
             .setTitle(if (existing == null) L("معاد جديد", "New appointment") else L("تعديل المعاد", "Edit appointment"))
@@ -979,6 +1037,8 @@ class MainActivity : Activity() {
                 a.minute = minute
                 a.special = specialOn
                 a.remind = remindOn
+                a.before = beforeMin
+                a.ring = ringOn
                 if (weekly) { a.weekdays = weekdays.toMutableSet(); a.day = null }
                 else { a.weekdays = mutableSetOf(); a.day = onceDay }
                 Appointments.save(this, appts)
@@ -1998,6 +2058,7 @@ class MainActivity : Activity() {
         adhanSection()
         sectionTitle(L("الصلاة", "Prayer"))
         optionRow("📍 " + L("المدينة", "City"), PrayerTimes.placeName()) { cityPicker() }
+        optionRow("📅 " + L("جدول الحصص", "Class schedule"), null) { go(Screen(SCHEDULE)) }
         optionRow("🎯 " + L("هدف المذاكرة الأسبوعي", "Weekly study goal"),
             AppSettings.studyGoal(this).let { if (it == 0) L("مفيش", "None") else L("$it ساعة", "$it h") }) { goalPicker() }
         optionRow(L("رسمة الصلاة", "Prayer drawing"), poseName(AppSettings.prayerPose(this))) { posePicker() }

@@ -1288,6 +1288,7 @@ class MainActivity : Activity() {
         if (t.note.isNotBlank()) info.add("📝")
         if (late) info.add(L("متنفذتش", "Not done"))
         if (info.isNotEmpty()) middle.addView(label(info.joinToString(" · "), 12f, if (late) red else sub))
+        if (t.subs.isNotEmpty()) middle.addView(stepsBar(t, accent), LinearLayout.LayoutParams(-1, dp(4)).apply { topMargin = dp(6) })
         card.addView(middle, LinearLayout.LayoutParams(0, -2, 1f))
 
         // Bell: tasks with a time can ring like an alarm clock.
@@ -1307,6 +1308,14 @@ class MainActivity : Activity() {
 
         outer.addView(card, LinearLayout.LayoutParams(0, -2, 1f))
         return outer
+    }
+
+    /** Thin progress bar for a task's steps; only shown when the task has steps. */
+    private fun stepsBar(t: Task, color: Int) = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        max = 100
+        progress = if (t.subs.isEmpty()) 0 else t.subs.count { it.done } * 100 / t.subs.size
+        progressTintList = android.content.res.ColorStateList.valueOf(color)
+        progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(50, 255, 255, 255))
     }
 
     private fun toggle(t: Task) {
@@ -1607,6 +1616,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), dp(6), dp(12), dp(6))
             background = rounded(cardColor())
         }
+        if (t.subs.isNotEmpty()) steps.addView(stepsBar(t, color), LinearLayout.LayoutParams(-1, dp(6)).apply { topMargin = dp(6); bottomMargin = dp(4) })
         t.subs.forEachIndexed { i, s ->
             val r = row().apply { setPadding(0, dp(6), 0, dp(6)) }
             r.addView(checkBox(s.done, color) { s.done = !s.done; save(); render() })

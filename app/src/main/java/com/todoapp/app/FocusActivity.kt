@@ -159,12 +159,13 @@ class FocusActivity : Activity() {
         val dm = resources.displayMetrics
         val shortSide = min(dm.widthPixels, dm.heightPixels).toFloat()
         val screenW = max(dm.widthPixels, dm.heightPixels)
-        var dh = shortSide * 0.46f
-        var dw = dh * 0.64f
-        val gap = dh * 0.05f
-        val colonW = dw * 0.4f
-        val total = dw * 4 + gap * 5 + colonW
-        if (total > screenW * 0.85f) { val k = screenW * 0.85f / total; dh *= k; dw *= k }
+        // H:MM:SS, like the timer card: five flip digits and two colons, all centered on the screen.
+        var dh = shortSide * 0.44f
+        var dw = dh * 0.62f
+        var gap = dh * 0.04f
+        var colonW = dw * 0.42f
+        val total = dw * 5 + gap * 10 + colonW * 2
+        if (total > screenW * 0.9f) { val k = screenW * 0.9f / total; dh *= k; dw *= k; gap *= k; colonW *= k }
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0A0A0A"))
@@ -172,38 +173,46 @@ class FocusActivity : Activity() {
         }
         root.addView(StarsView(this), FrameLayout.LayoutParams(-1, -1))
 
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_LTR }
-        label = TextView(this).apply {
-            setTextColor(Color.parseColor("#A0A0A0")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); gravity = Gravity.CENTER
-            layoutDirection = if (Lang.isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+        val clock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        col.addView(label, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(14) })
-
-        val clock = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         fun addDigit() {
             val d = FlipDigitView(this)
             digits.add(d)
             clock.addView(d, LinearLayout.LayoutParams(dw.toInt(), dh.toInt()).apply { marginStart = (gap / 2).toInt(); marginEnd = (gap / 2).toInt() })
         }
-        addDigit(); addDigit()
-        clock.addView(TextView(this).apply {
-            text = ":"; setTextColor(Color.argb(190, 255, 255, 255)); gravity = Gravity.CENTER
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, dh * 0.5f); setTypeface(typeface, Typeface.BOLD)
-        }, LinearLayout.LayoutParams(colonW.toInt(), -2))
-        addDigit(); addDigit()
-        col.addView(clock)
+        fun addColon() {
+            clock.addView(TextView(this).apply {
+                text = ":"; setTextColor(Color.argb(190, 255, 255, 255)); gravity = Gravity.CENTER
+                setTextSize(TypedValue.COMPLEX_UNIT_PX, dh * 0.5f); setTypeface(typeface, Typeface.BOLD)
+                includeFontPadding = false
+            }, LinearLayout.LayoutParams(colonW.toInt(), -2))
+        }
+        addDigit(); addColon(); addDigit(); addDigit(); addColon(); addDigit(); addDigit()
+        // The clock sits exactly in the middle; the rest is placed around it.
+        root.addView(clock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
-        bar = SessionBar(this)
-        col.addView(bar, LinearLayout.LayoutParams((dw * 4 + gap * 4 + colonW).toInt(), dp(4)).apply { topMargin = dp(18) })
+        label = TextView(this).apply {
+            setTextColor(Color.parseColor("#A0A0A0")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); gravity = Gravity.CENTER
+            layoutDirection = if (Lang.isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
+            translationY = -(dh / 2 + dp(34))
+        }
+        root.addView(label, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
-        val btns = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR }
+        bar = SessionBar(this).apply { translationY = dh / 2 + dp(24) }
+        root.addView(bar, FrameLayout.LayoutParams((dw * 5 + gap * 5 + colonW * 2).toInt(), dp(4), Gravity.CENTER))
+
+        val btns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            translationY = dh / 2 + dp(78)
+        }
         pause = Ui.secondaryButton(this, "").apply { setOnClickListener { togglePause() } }
         val end = Ui.primaryButton(this, Lang.t("إنهاء", "End")).apply { setOnClickListener { StudyTimer.stop(this@FocusActivity); finish() } }
         btns.addView(pause, LinearLayout.LayoutParams(dp(150), -2))
         btns.addView(end, LinearLayout.LayoutParams(dp(150), -2).apply { marginStart = dp(12) })
         controls = btns
-        col.addView(btns, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(18) })
-        root.addView(col, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        root.addView(btns, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
 
         val close = TextView(this).apply {
             text = "✕"; setTextColor(Color.parseColor("#A0A0A0")); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
@@ -237,7 +246,7 @@ class FocusActivity : Activity() {
             val paused = StudyTimer.isPaused(this@FocusActivity)
             val ms = StudyTimer.remainingMs(this@FocusActivity)
             val sec = ((ms + 999) / 1000).toInt()
-            val s = "%02d%02d".format(java.util.Locale.US, min(99, sec / 60), sec % 60)
+            val s = "%d%02d%02d".format(java.util.Locale.US, min(9, sec / 3600), (sec / 60) % 60, sec % 60)
             digits.forEachIndexed { i, d -> if (first) d.setNow(s[i]) else d.set(s[i]) }
             first = false
             val isBreak = phase == StudyTimer.BREAK

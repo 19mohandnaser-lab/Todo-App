@@ -45,7 +45,7 @@ class FlipDigitView(context: Context) : View(context) {
     var accentLine: Int = Color.parseColor("#0A0A0A")
 
     fun set(c: Char) {
-        if (c == nxt && anim == null) return
+        if (c == nxt) return                // already showing, or flipping to it
         anim?.cancel()                      // finishes the previous flip (cur = nxt)
         if (c == cur) return
         nxt = c
@@ -134,21 +134,42 @@ class FocusActivity : Activity() {
         Lang.load(this)
         if (StudyTimer.phase(this) == StudyTimer.IDLE) { finish(); return }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.parseColor("#0A0A0A")))
+        // Draw under the notch, the status bar and the navigation bar: the picture fills the whole screen.
+        if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val lp = window.attributes
+            lp.layoutInDisplayCutoutMode = if (android.os.Build.VERSION.SDK_INT >= 30)
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            else WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            window.attributes = lp
+        }
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(android.view.WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        }
         fun dp(v: Int) = Ui.dp(this, v)
 
         val dm = resources.displayMetrics
         val shortSide = min(dm.widthPixels, dm.heightPixels).toFloat()
+        val screenW = max(dm.widthPixels, dm.heightPixels)
         var dh = shortSide * 0.46f
         var dw = dh * 0.64f
         val gap = dh * 0.05f
         val colonW = dw * 0.4f
         val total = dw * 4 + gap * 5 + colonW
-        if (total > dm.widthPixels * 0.9f) { val k = dm.widthPixels * 0.9f / total; dh *= k; dw *= k }
+        if (total > screenW * 0.85f) { val k = screenW * 0.85f / total; dh *= k; dw *= k }
 
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0A0A0A")) }
+        val root = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#0A0A0A"))
+            fitsSystemWindows = false
+        }
         root.addView(StarsView(this), FrameLayout.LayoutParams(-1, -1))
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; layoutDirection = View.LAYOUT_DIRECTION_LTR }
@@ -216,7 +237,7 @@ class FocusActivity : Activity() {
             val paused = StudyTimer.isPaused(this@FocusActivity)
             val ms = StudyTimer.remainingMs(this@FocusActivity)
             val sec = ((ms + 999) / 1000).toInt()
-            val s = "%02d%02d".format(min(99, sec / 60), sec % 60)
+            val s = "%02d%02d".format(java.util.Locale.US, min(99, sec / 60), sec % 60)
             digits.forEachIndexed { i, d -> if (first) d.setNow(s[i]) else d.set(s[i]) }
             first = false
             val isBreak = phase == StudyTimer.BREAK

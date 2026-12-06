@@ -63,11 +63,12 @@ class FlashCard(
     val deckId: String,
     var q: String,
     var a: String,
-    var known: Boolean = false
+    var known: Boolean = false,
+    var info: Boolean = false          // an important fact instead of a plain question / answer
 ) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("deck", deckId).put("q", q).put("a", a).put("known", known)
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("deck", deckId).put("q", q).put("a", a).put("known", known).put("info", info)
     companion object {
-        fun fromJson(o: JSONObject) = FlashCard(o.getString("id"), o.optString("deck"), o.optString("q"), o.optString("a"), o.optBoolean("known"))
+        fun fromJson(o: JSONObject) = FlashCard(o.getString("id"), o.optString("deck"), o.optString("q"), o.optString("a"), o.optBoolean("known"), o.optBoolean("info"))
     }
 }
 

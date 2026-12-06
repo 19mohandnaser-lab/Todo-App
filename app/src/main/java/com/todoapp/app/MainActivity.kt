@@ -1168,24 +1168,43 @@ class MainActivity : Activity() {
                 background = rounded(cardColor())
                 setOnClickListener { cardDialog(id, c) }
             }
-            col.addView(label((if (c.known) "✓ " else "") + c.q, 15f, if (c.known) green else white, bold = true))
-            col.addView(label(c.a, 13f, sub).apply { maxLines = 2 })
+            col.addView(label((if (c.info) "⭐ " else "") + (if (c.known) "✓ " else "") + c.q, 15f, if (c.known) green else white, bold = true))
+            val shown = c.id in shownAnswers
+            if (shown) col.addView(label(c.a.ifBlank { "—" }, 14f, accent).apply { setPadding(0, dp(6), 0, 0) })
+            col.addView(label(if (shown) "🙈 " + L("إخفاء الإجابة", "Hide answer") else "👁 " + L("إظهار الإجابة", "Show answer"), 13f, sub).apply {
+                setPadding(0, dp(8), dp(8), dp(2))
+                setOnClickListener { if (shown) shownAnswers.remove(c.id) else shownAnswers.add(c.id); render() }
+            })
             content.addView(col, matchWrap(6))
         }
     }
 
+    private val shownAnswers = mutableSetOf<String>()
+
     private fun cardDialog(deckId: String, existing: FlashCard?) {
+        var info = existing?.info ?: false
         val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
         val q = EditText(this).apply {
-            hint = L("السؤال", "Question"); setText(existing?.q ?: "")
+            setText(existing?.q ?: "")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         val a = EditText(this).apply {
-            hint = L("الإجابة", "Answer"); setText(existing?.a ?: "")
+            setText(existing?.a ?: "")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
+        val types = row().apply { setPadding(0, 0, 0, dp(10)) }
+        fun paint() {
+            types.removeAllViews()
+            types.addView(Ui.chip(this, "❓ " + L("سؤال وجواب", "Question & answer"), !info) { info = false; paint() },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            types.addView(Ui.chip(this, "⭐ " + L("معلومة مهمة", "Important fact"), info) { info = true; paint() })
+            q.hint = if (info) L("عنوان المعلومة (اللي هتفتكره)", "Fact title (what you'll recall)") else L("السؤال", "Question")
+            a.hint = if (info) L("المعلومة", "The fact") else L("الإجابة", "Answer")
+        }
+        paint()
+        box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(types) })
         box.addView(q); box.addView(a, matchWrap(10))
         val b = Sheet.Builder(this)
             .setTitle(if (existing == null) L("كارت جديد", "New card") else L("تعديل الكارت", "Edit card"))
@@ -1204,10 +1223,10 @@ class MainActivity : Activity() {
             }
             dlg.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
                 val qt = q.text.toString().trim(); val at = a.text.toString().trim()
-                if (qt.isEmpty()) { q.error = L("اكتب السؤال", "Enter the question"); return@setOnClickListener }
+                if (qt.isEmpty()) { q.error = if (info) L("اكتب العنوان", "Enter the title") else L("اكتب السؤال", "Enter the question"); return@setOnClickListener }
                 val all = Flash.cards(this)
                 val c = existing?.let { ex -> all.firstOrNull { it.id == ex.id } } ?: FlashCard(deckId = deckId, q = qt, a = at).also { all.add(it) }
-                c.q = qt; c.a = at
+                c.q = qt; c.a = at; c.info = info
                 Flash.saveCards(this, all)
                 dlg.dismiss(); render()
             }
@@ -1250,14 +1269,14 @@ class MainActivity : Activity() {
             background = rounded(cardColor(), Color.argb(70, 163, 230, 53), radius = 24)
             minimumHeight = dp(260)
         }
-        card.addView(label(cur.q, 22f, bold = true).apply { gravity = Gravity.CENTER })
+        card.addView(label((if (cur.info) "⭐ " else "") + cur.q, 22f, bold = true).apply { gravity = Gravity.CENTER })
         if (reviewReveal) {
             card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 255, 255, 255)) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(22); bottomMargin = dp(22) })
             card.addView(label(cur.a.ifBlank { "—" }, 19f, accent).apply { gravity = Gravity.CENTER })
         }
         content.addView(card, matchWrap(14))
         if (!reviewReveal) {
-            content.addView(Ui.primaryButton(this, L("اعرض الإجابة", "Show answer")).apply {
+            content.addView(Ui.primaryButton(this, "👁 " + L("اعرض الإجابة", "Show answer")).apply {
                 setOnClickListener { reviewReveal = true; render() }
             }, matchWrap())
         } else {

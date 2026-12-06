@@ -703,7 +703,6 @@ class MainActivity : Activity() {
                 return
             }
             val matches = tasks.asSequence()
-                .filter { it.fixedKey == null }
                 .filter { task ->
                     task.title.contains(q, ignoreCase = true) ||
                         task.note.contains(q, ignoreCase = true)

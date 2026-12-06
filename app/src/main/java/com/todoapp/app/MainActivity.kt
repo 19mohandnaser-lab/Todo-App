@@ -643,6 +643,8 @@ class MainActivity : Activity() {
 
         appointmentStrip()
 
+        if (viewDay == today) moodCard()
+
         dateStrip()
 
         // Today card
@@ -2280,11 +2282,65 @@ class MainActivity : Activity() {
             }.show()
     }
 
+    /** Home card: ask how you feel today, then show a line to match. Tap the faces again to change it. */
+    private fun moodCard() {
+        val cur = Mood.get(this, today)
+        val tint = when (cur) { 3 -> green; 2 -> gold; 1 -> Color.parseColor("#7DD3FC"); else -> null }
+        val card = column().apply {
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = rounded(cardColor(), tint, radius = 18)
+        }
+        val r = row()
+        r.addView(label(if (cur == 0) L("إزاي مزاجك النهارده؟", "How do you feel today?") else Mood.greeting(cur), 14f, bold = cur == 0),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        for ((v, face) in Mood.faces) {
+            r.addView(TextView(this).apply {
+                text = face
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
+                gravity = Gravity.CENTER
+                alpha = if (cur == 0 || cur == v) 1f else 0.35f
+                setPadding(dp(8), dp(2), dp(8), dp(2))
+                setOnClickListener { Mood.set(this@MainActivity, today, v); render() }
+            })
+        }
+        card.addView(r)
+        content.addView(card, matchWrap(8))
+    }
+
+    /** Stats: one face per day for the last 30 days. */
+    private fun moodMonth() {
+        val days = (29 downTo 0).map { Days.offset(today, -it) }
+        if (days.all { Mood.get(this, it) == 0 }) return
+        sectionTitle(L("مزاجك آخر ٣٠ يوم", "Your mood, last 30 days"))
+        val card = column().apply {
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = rounded(cardColor(), radius = 18)
+        }
+        for (week in days.chunked(10)) {
+            val r = row().apply { gravity = Gravity.CENTER }
+            for (d in week) {
+                val m = Mood.get(this, d)
+                r.addView(TextView(this).apply {
+                    text = if (m == 0) "·" else Mood.faces[m]
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (m == 0) 18f else 20f)
+                    setTextColor(starOff)
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(0, dp(34), 1f))
+            }
+            card.addView(r)
+        }
+        val good = days.count { Mood.get(this, it) == 3 }
+        val low = days.count { Mood.get(this, it) == 1 }
+        card.addView(label("😊 $good   😔 $low", 12f, sub).apply { setPadding(dp(4), dp(6), 0, 0) })
+        content.addView(card, matchWrap(4))
+    }
+
     private fun renderStats() {
         header(L("الإحصائيات", "Stats"))
         val days = (6 downTo 0).map { Days.offset(today, -it) }
 
         goalCard()?.let { content.addView(it, matchWrap(8)) }
+        moodMonth()
         // Weekly summary: tiles, then a bar for each day of studying and of prayers.
         val weekT = tasks.filter { it.day in days }
         val studyMins = days.map { store.studyMinutes(it) }

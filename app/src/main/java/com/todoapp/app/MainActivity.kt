@@ -1789,6 +1789,42 @@ class MainActivity : Activity() {
         header(L("الإحصائيات", "Stats"))
         val days = (6 downTo 0).map { Days.offset(today, -it) }
 
+        // Quick overview: today, this week, and overdue tasks.
+        val todayTasks = tasks.filter { it.day == today }
+        val todayDone = todayTasks.count { it.done }
+        val weekTasks = tasks.filter { it.day in days }
+        val weekDone = weekTasks.count { it.done }
+        val overdue = tasks.count { store.isLate(it, cats) }
+
+        sectionTitle(L("ملخص سريع", "Quick overview"))
+        val summary = row().apply { gravity = Gravity.CENTER_VERTICAL }
+        fun summaryCard(title: String, value: String, color: Int): View = column().apply {
+            setPadding(dp(10), dp(12), dp(10), dp(12))
+            background = rounded(cardColor())
+            gravity = Gravity.CENTER
+            addView(label(title, 11f, sub).apply { gravity = Gravity.CENTER; maxLines = 2 })
+            addView(label(value, 19f, color, bold = true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(5), 0, 0)
+            })
+        }
+        summary.addView(summaryCard(
+            L("إنجاز النهارده", "Today"),
+            "$todayDone/${todayTasks.size}",
+            if (todayTasks.isNotEmpty() && todayDone == todayTasks.size) green else white
+        ), LinearLayout.LayoutParams(0, -2, 1f))
+        summary.addView(summaryCard(
+            L("إنجاز الأسبوع", "This week"),
+            "$weekDone/${weekTasks.size}",
+            if (weekTasks.isNotEmpty() && weekDone == weekTasks.size) green else white
+        ), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
+        summary.addView(summaryCard(
+            L("متأخرة", "Overdue"),
+            overdue.toString(),
+            if (overdue == 0) green else red
+        ), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(7) })
+        content.addView(summary, matchWrap(4))
+
         sectionTitle(L("آخر 7 أيام", "Last 7 days"))
         val chart = column().apply {
             setPadding(dp(14), dp(14), dp(14), dp(10))

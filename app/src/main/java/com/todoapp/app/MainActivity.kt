@@ -686,7 +686,7 @@ class MainActivity : Activity() {
         header(L("البحث عن مهمة", "Search tasks"), showBack = true)
         val field = EditText(this).apply {
             setSingleLine(true)
-            hint = L("اكتب اسم المهمة أو جزء من الملاحظات", "Task title or note")
+            hint = L("اسم المهمة أو القسم أو الملاحظات", "Task title, section, or note")
             setText(taskSearchQuery)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             setPadding(dp(12), dp(10), dp(12), dp(10))
@@ -706,7 +706,8 @@ class MainActivity : Activity() {
             val matches = tasks.asSequence()
                 .filter { task ->
                     task.title.contains(q, ignoreCase = true) ||
-                        task.note.contains(q, ignoreCase = true)
+                        task.note.contains(q, ignoreCase = true) ||
+                        cat(task.catId)?.displayName()?.contains(q, ignoreCase = true) == true
                 }
                 .sortedWith(taskOrder())
                 .toList()

@@ -36,6 +36,9 @@ object AppSettings {
     fun setAdhanMode(ctx: Context, v: Int) = prefs(ctx).edit().putInt("adhanMode", v).apply()
     fun fajrMode(ctx: Context): Int = prefs(ctx).getInt("fajrMode", Adhan.MODE_SOUND)
     fun setFajrMode(ctx: Context, v: Int) = prefs(ctx).edit().putInt("fajrMode", v).apply()
+    /** 0 = the whole adhan, 1 = only the first 10 seconds (the takbeer). */
+    fun adhanLen(ctx: Context): Int = prefs(ctx).getInt("adhanLen", 0)
+    fun setAdhanLen(ctx: Context, v: Int) = prefs(ctx).edit().putInt("adhanLen", v).apply()
     fun adhanAsset(ctx: Context): String = prefs(ctx).getString("adhanAsset", Adhan.DEFAULT) ?: Adhan.DEFAULT
     fun setAdhanAsset(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanAsset", v).apply()
 

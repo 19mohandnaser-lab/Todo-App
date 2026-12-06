@@ -1910,6 +1910,17 @@ class MainActivity : Activity() {
             AppSettings.setAdhanMode(this, it)
         }
         modeChips(L("الفجر", "Fajr"), AppSettings.fajrMode(this)) { AppSettings.setFajrMode(this, it) }
+        val lenCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(cardColor())
+        }
+        lenCard.addView(label(L("طول الأذان", "Adhan length"), 15f))
+        listOf(L("الأذان كامل", "Full adhan"), L("10 ثواني بس (التكبير)", "10 seconds only (the takbeer)")).forEachIndexed { i, n ->
+            lenCard.addView(Ui.chip(this, n, AppSettings.adhanLen(this) == i) { AppSettings.setAdhanLen(this, i); render() },
+                LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(8) })
+        }
+        content.addView(lenCard, matchWrap(6))
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))

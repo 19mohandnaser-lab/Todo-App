@@ -146,6 +146,7 @@ class AdhanService : Service() {
                 prepare()
                 start()
             }
+            if (AppSettings.adhanLen(this) == 1) handler.postDelayed({ fadeOutAndStop() }, 10_000L)
         } catch (e: Exception) {
             stopSelf()
         }

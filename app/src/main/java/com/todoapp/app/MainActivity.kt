@@ -1688,18 +1688,26 @@ class MainActivity : Activity() {
     }
 
     private fun timePickerView(initial: Int, onChange: (Int) -> Unit): View {
-        val tp = android.widget.TimePicker(this)
-        tp.setIs24HourView(false)
-        tp.hour = initial / 60
-        tp.minute = initial % 60
-        tp.setOnTimeChangedListener { _, h, m -> onChange(h * 60 + m) }
-        val box = FrameLayout(this).apply {
-            background = rounded(cardColor(), radius = 18)
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+        val button = row().apply {
+            gravity = Gravity.CENTER_VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(cardColor(), radius = 16)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                pickTime(L("حدد الوقت", "Set time"), initial, onChange)
+            }
         }
-        box.addView(tp, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL))
-        return box
+        val shownTime = label(Days.timeLabel(initial), 22f, white, bold = true).apply {
+            gravity = Gravity.CENTER
+        }
+        button.addView(label("🕒", 20f), LinearLayout.LayoutParams(-2, -2).apply {
+            marginEnd = dp(12)
+        })
+        button.addView(shownTime, LinearLayout.LayoutParams(0, -2, 1f))
+        button.addView(label(L("تغيير", "Change"), 13f, accent))
+        return button
     }
 
     private fun renderEditor(arg: String) {

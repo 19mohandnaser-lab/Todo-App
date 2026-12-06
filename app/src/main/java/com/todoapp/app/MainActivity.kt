@@ -2,7 +2,6 @@ package com.todoapp.app
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.ActivityNotFoundException
@@ -26,15 +25,12 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.RadioButton
-import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -138,7 +134,7 @@ class MainActivity : Activity() {
     // Colors
     private val white = Color.parseColor("#F1F3F4")
     private val sub = Color.parseColor("#9AA0A6")
-    private val accent = Color.parseColor("#8AB4F8")
+    private val accent = Ui.LIME
     private val red = Color.parseColor("#F28B82")
     private val green = Color.parseColor("#81C995")
     private val gold = Color.parseColor("#FDD663")
@@ -182,7 +178,7 @@ class MainActivity : Activity() {
         if (store.wasAsked("setup_offer")) return
         if (setupProblems() == 0) return
         store.markAsked("setup_offer")
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(L("عشان الإشعارات توصلك والتطبيق مقفول", "So notifications arrive with the app closed"))
             .setMessage(L("محتاجين نظبط حاجتين في الموبايل، دقيقة واحدة بس.", "A couple of phone settings need a quick change."))
             .setPositiveButton(L("يلا نظبطها", "Set it up")) { _, _ -> go(Screen(SETUP)) }
@@ -278,7 +274,7 @@ class MainActivity : Activity() {
         content.addView(label("🧪  " + L("جرّب: ابعتلي إشعار بعد دقيقة", "Test: send a notification in 1 minute"), 15f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(14), dp(12), dp(14))
-            background = rounded(accent, radius = 26)
+            background = rounded(accent, radius = 40)
             setOnClickListener {
                 Reminders.scheduleTest(this@MainActivity)
                 Toast.makeText(this@MainActivity, L("اقفل التطبيق واستنى دقيقة 👌", "Close the app and wait a minute 👌"), Toast.LENGTH_LONG).show()
@@ -359,7 +355,7 @@ class MainActivity : Activity() {
 
         val names = left.map { it.title }.toTypedArray()
         val picked = BooleanArray(left.size) { true }
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(L("المهام دي متنفذتش. تنقلها للنهارده؟", "These weren't done. Move them to today?"))
             .setMultiChoiceItems(names, picked) { _, i, checked -> picked[i] = checked }
             .setPositiveButton(L("انقل", "Move")) { _, _ ->
@@ -398,7 +394,7 @@ class MainActivity : Activity() {
         }
         val names = options.map { it.title }.toTypedArray()
         val picked = BooleanArray(options.size)
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle("$title\n" + L("أنهي مهام تتكرر بكرة؟", "Which tasks repeat tomorrow?"))
             .setMultiChoiceItems(names, picked) { _, i, checked -> picked[i] = checked }
             .setPositiveButton(L("تمام", "OK")) { _, _ ->
@@ -430,21 +426,22 @@ class MainActivity : Activity() {
     private fun rounded(fill: Int, stroke: Int? = null, radius: Int = 14, dashed: Boolean = false) = GradientDrawable().apply {
         cornerRadius = dp(radius).toFloat()
         setColor(fill)
-        if (stroke != null) {
-            if (dashed) setStroke(dp(1), stroke, dp(5).toFloat(), dp(4).toFloat()) else setStroke(dp(1), stroke)
+        // Glass cards get a fine light edge.
+        val edge = stroke ?: if (fill == cardColor()) Ui.GLASS_STROKE else null
+        if (edge != null) {
+            if (dashed) setStroke(dp(1), edge, dp(5).toFloat(), dp(4).toFloat()) else setStroke(dp(1), edge)
         }
     }
 
     private fun hasBackground() = bgFile().exists()
 
-    private fun cardColor() = if (hasBackground()) Color.argb(215, 28, 28, 30) else Color.parseColor("#1C1C1E")
+    private fun cardColor() = if (hasBackground()) Color.argb(170, 14, 14, 16) else Ui.GLASS_FILL
 
     /** A dark card lightly tinted with a section's color. */
     private fun tinted(c: Int, strength: Float = 0.12f): Int {
-        val base = 0x12
-        fun mix(ch: Int) = (base + (ch - base) * strength).toInt().coerceIn(0, 255)
-        val a = if (hasBackground()) 225 else 255
-        return Color.argb(a, mix(Color.red(c)), mix(Color.green(c)), mix(Color.blue(c)))
+        // Tinted glass: the section color, see-through, over the dark background.
+        val a = (strength * 300).toInt().coerceIn(24, 120) + if (hasBackground()) 70 else 0
+        return Color.argb(a.coerceAtMost(220), Color.red(c), Color.green(c), Color.blue(c))
     }
 
     private fun withAlpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a * 255).toInt() shl 24)
@@ -463,10 +460,11 @@ class MainActivity : Activity() {
     private fun column(): LinearLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
     private fun buildScreen(): View {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Ui.BG) }
         rootFrame = root
         bgImage = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         root.addView(bgImage, FrameLayout.LayoutParams(-1, -1))
+        root.addView(GlowView(this), FrameLayout.LayoutParams(-1, -1))
 
         val vertical = column().apply { layoutDirection = direction() }
         content = column().apply {
@@ -481,7 +479,7 @@ class MainActivity : Activity() {
 
         nav = row().apply {
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = rounded(Color.parseColor("#F21C1C1E"), radius = 24)
+            background = rounded(Color.argb(238, 14, 14, 16), Color.argb(60, 163, 230, 53), radius = 30)
         }
         vertical.addView(nav, LinearLayout.LayoutParams(-1, -2).apply {
             setMargins(dp(14), dp(4), dp(14), dp(14))
@@ -505,11 +503,11 @@ class MainActivity : Activity() {
             val item = column().apply {
                 gravity = Gravity.CENTER
                 setPadding(0, dp(6), 0, dp(6))
-                if (on) background = rounded(Color.parseColor("#2C2C2E"), radius = 18)
+                if (on) background = rounded(accent, radius = 40)
                 setOnClickListener { tab(kind) }
             }
-            item.addView(label(icon, 17f, if (on) white else sub).apply { gravity = Gravity.CENTER })
-            item.addView(label(name, 11f, if (on) white else sub).apply { gravity = Gravity.CENTER })
+            item.addView(label(icon, 17f, if (on) Color.BLACK else sub).apply { gravity = Gravity.CENTER })
+            item.addView(label(name, 11f, if (on) Color.BLACK else sub, bold = on).apply { gravity = Gravity.CENTER })
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
@@ -551,7 +549,7 @@ class MainActivity : Activity() {
         content.addView(r, matchWrap(6))
     }
 
-    private fun checkBox(checked: Boolean, color: Int = green, onTap: () -> Unit) =
+    private fun checkBox(checked: Boolean, color: Int = accent, onTap: () -> Unit) =
         label(if (checked) "✓" else "", 15f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
@@ -587,6 +585,7 @@ class MainActivity : Activity() {
             STATS -> renderStats()
             SETTINGS -> renderSettings()
         }
+        Ui.styleFields(content)
         renderNav()
     }
 
@@ -708,7 +707,7 @@ class MainActivity : Activity() {
         items.add(L("رتّب كل الأقسام", "Arrange all sections") to { go(Screen(ARRANGE)) })
         if (c.id == Cats.PRAYER) items.add(L("رسمة الصلاة", "Prayer drawing") to { posePicker() })
         if (!c.fixed) items.add(0, L("تعديل، ديدلاين، أو مسح القسم", "Edit, deadline or delete") to { categoryMenu(c) })
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(c.displayName())
             .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
             .show()
@@ -878,23 +877,31 @@ class MainActivity : Activity() {
         timeBtn.setOnClickListener { pickTime(L("وقت المعاد", "Time"), minute) { minute = it; showTime() } }
         box.addView(timeBtn)
 
-        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val onceRb = RadioButton(this).apply { text = L("مرة واحدة", "Once"); id = View.generateViewId() }
-        val weeklyRb = RadioButton(this).apply { text = L("كل أسبوع", "Every week"); id = View.generateViewId() }
-        group.addView(onceRb); group.addView(weeklyRb)
-        box.addView(group)
+        val typeRow = row().apply { setPadding(0, dp(4), 0, dp(4)) }
+        var onTypeChange: () -> Unit = {}
+        fun paintType() {
+            typeRow.removeAllViews()
+            typeRow.addView(Ui.chip(this, L("مرة واحدة", "Once"), !weekly) { weekly = false; paintType(); onTypeChange() },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            typeRow.addView(Ui.chip(this, L("كل أسبوع", "Every week"), weekly) { weekly = true; paintType(); onTypeChange() })
+        }
+        box.addView(typeRow)
 
         val dateBtn = label("", 15f, accent).apply { setPadding(0, dp(8), 0, dp(8)) }
         fun showDate() { dateBtn.text = "📅 " + Days.dayLabel(onceDay) }
         showDate()
         dateBtn.setOnClickListener {
             val cal = Days.calendarOf(onceDay)
-            DatePickerDialog(this, { _, y, m, d ->
+            DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, m, d ->
                 onceDay = "%04d-%02d-%02d".format(Locale.US, y, m + 1, d); showDate()
-            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).also { Ui.skinPicker(it) }
         }
         box.addView(dateBtn)
 
+        fun showType() {
+            dateBtn.visibility = if (weekly) View.GONE else View.VISIBLE
+            daysRow.visibility = if (weekly) View.VISIBLE else View.GONE
+        }
         val daysRow = row()
         val order = listOf(Calendar.SATURDAY, Calendar.SUNDAY, Calendar.MONDAY, Calendar.TUESDAY,
             Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
@@ -919,26 +926,23 @@ class MainActivity : Activity() {
         paintDays()
         box.addView(daysRow, matchWrap(4))
 
-        fun showType() {
-            dateBtn.visibility = if (weekly) View.GONE else View.VISIBLE
-            daysRow.visibility = if (weekly) View.VISIBLE else View.GONE
-        }
-        if (weekly) weeklyRb.isChecked = true else onceRb.isChecked = true
+        onTypeChange = { showType() }
         showType()
-        group.setOnCheckedChangeListener { _, id -> weekly = id == weeklyRb.id; showType() }
+        paintType()
 
-        val special = CheckBox(this).apply {
-            text = L("⭐ معاد مميز", "⭐ Special event")
-            isChecked = existing?.special ?: false
+        var specialOn = existing?.special ?: false
+        var remindOn = existing?.remind ?: true
+        val flags = row().apply { setPadding(0, dp(12), 0, 0) }
+        fun paintFlags() {
+            flags.removeAllViews()
+            flags.addView(Ui.chip(this, "⭐ " + L("معاد مميز", "Special"), specialOn) { specialOn = !specialOn; paintFlags() },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            flags.addView(Ui.chip(this, "🔔 " + L("فكّرني قبلها بربع ساعة", "Remind 15 min before"), remindOn) { remindOn = !remindOn; paintFlags() })
         }
-        box.addView(special, matchWrap(10))
-        val remind = CheckBox(this).apply {
-            text = L("فكّرني قبلها بربع ساعة", "Remind me 15 minutes before")
-            isChecked = existing?.remind ?: true
-        }
-        box.addView(remind)
+        paintFlags()
+        box.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(flags) })
 
-        val builder = AlertDialog.Builder(this)
+        val builder = Sheet.Builder(this)
             .setTitle(if (existing == null) L("معاد جديد", "New appointment") else L("تعديل المعاد", "Edit appointment"))
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(L("حفظ", "Save"), null)
@@ -946,7 +950,7 @@ class MainActivity : Activity() {
         if (existing != null) builder.setNeutralButton(L("امسح", "Delete"), null)
         val dialog = builder.create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.let { del ->
+            dialog.getButton(Sheet.BUTTON_NEUTRAL)?.let { del ->
                 del.setTextColor(red)
                 del.setOnClickListener {
                     if (existing != null) {
@@ -958,14 +962,14 @@ class MainActivity : Activity() {
                     dialog.dismiss(); render()
                 }
             }
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
                 val n = name.text.toString().trim()
                 if (n.isEmpty()) { name.error = L("اكتب اسم المعاد", "Enter a name"); return@setOnClickListener }
                 val a = existing ?: Appointment(title = n, minute = minute).also { appts.add(it) }
                 a.title = n
                 a.minute = minute
-                a.special = special.isChecked
-                a.remind = remind.isChecked
+                a.special = specialOn
+                a.remind = remindOn
                 if (weekly) { a.weekdays = weekdays.toMutableSet(); a.day = null }
                 else { a.weekdays = mutableSetOf(); a.day = onceDay }
                 Appointments.save(this, appts)
@@ -1360,17 +1364,17 @@ class MainActivity : Activity() {
         fun timerButton(text: String, fill: Int, onTap: () -> Unit) = label(text, 16f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            background = rounded(fill, radius = 24)
+            background = rounded(fill, radius = 40)
             setOnClickListener { onTap(); render() }
         }
         if (phase == StudyTimer.IDLE) {
-            card.addView(timerButton("▶  " + L("ابدأ", "Start"), color) { StudyTimer.start(this@MainActivity) }, matchWrap(14))
+            card.addView(timerButton("▶  " + L("ابدأ", "Start"), accent) { StudyTimer.start(this@MainActivity) }, matchWrap(14))
         } else {
             val paused = StudyTimer.isPaused(this)
             if (paused) card.addView(label("⏸ " + L("متوقف مؤقتاً", "Paused"), 13f, gold).apply { gravity = Gravity.CENTER }, matchWrap(8))
             val btns = row()
             btns.addView(
-                if (paused) timerButton("▶  " + L("كمّل", "Resume"), color) { StudyTimer.resume(this@MainActivity) }
+                if (paused) timerButton("▶  " + L("كمّل", "Resume"), accent) { StudyTimer.resume(this@MainActivity) }
                 else timerButton("⏸  " + L("إيقاف مؤقت", "Pause"), gold) { StudyTimer.pause(this@MainActivity) },
                 LinearLayout.LayoutParams(0, -2, 1f)
             )
@@ -1530,7 +1534,7 @@ class MainActivity : Activity() {
             content.addView(label("▶  " + L("ابدأ مؤقت المذاكرة", "Start study timer"), 15f, Color.BLACK, bold = true).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(12), dp(13), dp(12), dp(13))
-                background = rounded(color, radius = 24)
+                background = rounded(accent, radius = 40)
                 setOnClickListener {
                     commitTaskEdits()
                     StudyTimer.start(this@MainActivity, t.title)
@@ -1567,16 +1571,16 @@ class MainActivity : Activity() {
     private fun choiceCard(icon: String, title: String, subtitle: String?, selected: Boolean, color: Int, onTap: () -> Unit): View {
         val r = row().apply {
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = rounded(if (selected) tinted(color, 0.22f) else cardColor(), if (selected) color else null, radius = 16)
+            background = rounded(if (selected) Ui.LIME else cardColor(), null, radius = 24)
         }
         val iconView = label(icon, 22f).apply { setPadding(0, 0, dp(14), 0) }
         r.setOnClickListener { tappedIcon = iconView; onTap() }
         r.addView(iconView)
         val col = column()
-        col.addView(label(title, 16f, if (selected) white else white, bold = selected))
-        if (subtitle != null) col.addView(label(subtitle, 12f, sub))
+        col.addView(label(title, 16f, if (selected) Color.BLACK else white, bold = selected))
+        if (subtitle != null) col.addView(label(subtitle, 12f, if (selected) Color.argb(200, 0, 0, 0) else sub))
         r.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-        r.addView(label(if (selected) "●" else "○", 18f, if (selected) color else sub))
+        r.addView(label(if (selected) "●" else "○", 18f, if (selected) Color.BLACK else sub))
         return r
     }
 
@@ -1658,7 +1662,7 @@ class MainActivity : Activity() {
         content.addView(label("✔  " + L("حفظ", "Save"), 17f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(15), dp(12), dp(15))
-            background = rounded(color, radius = 28)
+            background = rounded(accent, radius = 40)
             setOnClickListener {
                 when (field) {
                     "time" -> { t.reminderMin = draftTime; t.alarm = draftAlarm && draftTime != null }
@@ -1671,11 +1675,9 @@ class MainActivity : Activity() {
                 back()
             }
         }, matchWrap(22))
-        content.addView(label(L("إلغاء", "Cancel"), 15f, sub).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(6))
+        content.addView(Ui.secondaryButton(this, L("إلغاء", "Cancel")).apply {
             setOnClickListener { draftFor = null; back() }
-        }, matchWrap())
+        }, matchWrap(10))
     }
 
     // ---------------- Stats ----------------
@@ -1797,7 +1799,7 @@ class MainActivity : Activity() {
         optionRow("💬 " + L("رسائل تشجيعية", "Encouraging messages"),
             if (ch == 0) L("مقفولة", "Off") else L("كل $ch ساعة", "Every $ch h")) {
             val opts = listOf(0, 1, 2, 3, 4, 6)
-            AlertDialog.Builder(this)
+            Sheet.Builder(this)
                 .setTitle(L("تتكرر كل قد إيه؟", "How often?"))
                 .setItems(opts.map { if (it == 0) L("مقفولة", "Off") else if (it == 1) L("كل ساعة", "Every hour") else L("كل $it ساعات", "Every $it hours") }.toTypedArray()) { _, w ->
                     AppSettings.setCheerHours(this, opts[w]); Reminders.scheduleCheer(this); render()
@@ -1814,7 +1816,7 @@ class MainActivity : Activity() {
         val cd = AppSettings.cleanupDays(this)
         optionRow("🧹 " + L("مسح السجلات القديمة تلقائي", "Auto-delete old records"),
             when (cd) { 7 -> L("كل أسبوع", "Weekly"); 30 -> L("كل شهر", "Monthly"); else -> L("لا تمسح", "Never") }) {
-            AlertDialog.Builder(this)
+            Sheet.Builder(this)
                 .setTitle(L("امسح المهام والملاحظات الأقدم من...", "Delete records older than..."))
                 .setItems(arrayOf(L("لا تمسح", "Never"), L("أسبوع", "A week"), L("شهر", "A month"))) { _, w ->
                     AppSettings.setCleanupDays(this, intArrayOf(0, 7, 30)[w])
@@ -1887,12 +1889,12 @@ class MainActivity : Activity() {
             AppSettings.setAdhanVoice(this, false); Adhan.stop(this); render()
         })
         if (files.isNotEmpty()) choices.add("🗑 " + L("امسح أذان من اللي ضفتهم", "Remove an added adhan") to {
-            AlertDialog.Builder(this).setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, w ->
+            Sheet.Builder(this).setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, w ->
                 files[w].delete(); render()
             }.show()
             Unit
         })
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(L("صوت الأذان", "Adhan sound"))
             .setItems(choices.map { it.first }.toTypedArray()) { _, w -> choices[w].second() }
             .show()
@@ -1901,14 +1903,14 @@ class MainActivity : Activity() {
     private fun poseName(p: Int) = when (p) { 0 -> L("قيام", "Standing"); 1 -> L("ركوع", "Bowing"); else -> L("سجود", "Prostrating") }
 
     private fun posePicker() {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(L("رسمة الصلاة", "Prayer drawing"))
             .setItems(arrayOf(poseName(0), poseName(1), poseName(2))) { _, w -> AppSettings.setPrayerPose(this, w); render() }
             .show()
     }
 
     private fun reminderSoundMenu() {
-        AlertDialog.Builder(this).setItems(arrayOf(
+        Sheet.Builder(this).setItems(arrayOf(
             L("الصوت العادي", "Default sound"), L("اختار من أصوات الموبايل", "Choose from phone sounds"), L("صامت", "Silent")
         )) { _, w ->
             when (w) {
@@ -1920,7 +1922,7 @@ class MainActivity : Activity() {
     }
 
     private fun alarmSoundMenu() {
-        AlertDialog.Builder(this).setItems(arrayOf(
+        Sheet.Builder(this).setItems(arrayOf(
             L("صوت المنبه العادي", "Default alarm sound"), L("اختار من أصوات الموبايل", "Choose from phone sounds")
         )) { _, w ->
             if (w == 0) { AppSettings.setAlarmSound(this, AppSettings.DEFAULT); previewSound(AppSettings.alarmUri(this)); render() }
@@ -1959,7 +1961,7 @@ class MainActivity : Activity() {
     }
 
     private fun languageMenu() {
-        AlertDialog.Builder(this).setItems(arrayOf("العربية", "English")) { _, which ->
+        Sheet.Builder(this).setItems(arrayOf("العربية", "English")) { _, which ->
             val arabic = which == 0
             if (arabic != Lang.isArabic) {
                 Lang.set(this, arabic)
@@ -2024,14 +2026,14 @@ class MainActivity : Activity() {
         }
         paintIcons()
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = Sheet.Builder(this)
             .setTitle(if (existing == null) L("قسم جديد", "New section") else L("تعديل القسم", "Edit section"))
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(L("حفظ", "Save"), null)
             .setNegativeButton(L("إلغاء", "Cancel"), null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
                 val n = name.text.toString().trim()
                 if (n.isEmpty()) { name.error = L("اكتب اسم القسم", "Enter a name"); return@setOnClickListener }
                 if (existing == null) {
@@ -2046,7 +2048,7 @@ class MainActivity : Activity() {
     }
 
     private fun categoryMenu(c: Category) {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(c.icon + "  " + c.displayName())
             .setItems(arrayOf(
                 L("تعديل الاسم واللون", "Edit name and color"),
@@ -2059,7 +2061,7 @@ class MainActivity : Activity() {
                     0 -> categoryDialog(c)
                     1 -> categoryDeadline(c)
                     2, 3 -> moveCat(c, if (w == 2) -1 else 1)
-                    4 -> AlertDialog.Builder(this)
+                    4 -> Sheet.Builder(this)
                         .setTitle(L("تمسح \"${c.name}\" وكل مهامه؟", "Delete \"${c.name}\" and all its tasks?"))
                         .setPositiveButton(L("امسح", "Delete")) { _, _ ->
                             val arr = org.json.JSONArray(); tasks.filter { it.catId == c.id }.forEach { arr.put(it.toJson()) }
@@ -2077,7 +2079,7 @@ class MainActivity : Activity() {
     }
 
     private fun categoryDeadline(c: Category) {
-        AlertDialog.Builder(this).setItems(arrayOf(L("حدد ديدلاين للقسم", "Set section deadline"), L("من غير ديدلاين للقسم", "No section deadline"))) { _, w ->
+        Sheet.Builder(this).setItems(arrayOf(L("حدد ديدلاين للقسم", "Set section deadline"), L("من غير ديدلاين للقسم", "No section deadline"))) { _, w ->
             if (w == 0) pickTime(L("ديدلاين القسم كل يوم", "Section deadline (daily)"), c.deadlineMin) { m -> c.deadlineMin = m; saveCats(); render() }
             else { c.deadlineMin = null; saveCats(); render() }
         }.show()
@@ -2087,19 +2089,19 @@ class MainActivity : Activity() {
 
     private fun pickDay() {
         val cal = Days.calendarOf(viewDay)
-        val dialog = DatePickerDialog(this, { _, y, m, d ->
+        val dialog = DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, m, d ->
             viewDay = "%04d-%02d-%02d".format(Locale.US, y, m + 1, d)
             if (viewDay > Days.offset(today, 1) && Prayer.ensureDay(this, viewDay, tasks)) save()
             render()
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
-        dialog.show()
+        Ui.skinPicker(dialog)
     }
 
     private fun pickTime(title: String, initial: Int?, onPicked: (Int) -> Unit) {
         val start = initial ?: (Days.nowMinute() + 60).coerceAtMost(23 * 60 + 59)
-        val dialog = TimePickerDialog(this, { _, h, m -> onPicked(h * 60 + m) }, start / 60, start % 60, false)
+        val dialog = TimePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, h, m -> onPicked(h * 60 + m) }, start / 60, start % 60, false)
         dialog.setTitle(title)
-        dialog.show()
+        Ui.skinPicker(dialog)
     }
 
     private fun askDayDeadline() {
@@ -2145,7 +2147,7 @@ class MainActivity : Activity() {
         }
         showTimes()
         reminderBtn.setOnClickListener {
-            AlertDialog.Builder(this).setItems(arrayOf(L("حدد وقت", "Pick a time"), L("من غير وقت", "No time"))) { _, w ->
+            Sheet.Builder(this).setItems(arrayOf(L("حدد وقت", "Pick a time"), L("من غير وقت", "No time"))) { _, w ->
                 if (w == 0) pickTime(L("وقت التذكير", "Reminder time"), reminder) { reminder = it; showTimes() }
                 else { reminder = null; alarm = false; showTimes() }
             }.show()
@@ -2165,7 +2167,7 @@ class MainActivity : Activity() {
         }
         showDeadline()
         deadlineBtn.setOnClickListener {
-            AlertDialog.Builder(this).setItems(arrayOf(L("ديدلاين خاص بيها", "Own deadline"), L("زي الباقي", "Same as others"))) { _, w ->
+            Sheet.Builder(this).setItems(arrayOf(L("ديدلاين خاص بيها", "Own deadline"), L("زي الباقي", "Same as others"))) { _, w ->
                 if (w == 0) pickTime(L("ديدلاين المهمة دي", "Deadline for this task"), ownDeadline) { ownDeadline = it; showDeadline() }
                 else { ownDeadline = null; showDeadline() }
             }.show()
@@ -2173,34 +2175,32 @@ class MainActivity : Activity() {
         box.addView(deadlineBtn)
 
         box.addView(label(L("تتكرر", "Repeat"), 14f, sub).apply { setPadding(0, dp(10), 0, 0) })
-        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val radioIds = mutableMapOf<Int, Repeat>()
-        listOf(Repeat.NONE to L("لأ", "No"), Repeat.DAILY to L("كل يوم", "Daily"), Repeat.WEEKLY to L("كل أسبوع", "Weekly"))
-            .forEach { (rep, choiceText) ->
-                val rb = RadioButton(this).apply {
-                    text = choiceText
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    id = View.generateViewId()
+        var chosenRepeat = Repeat.NONE
+        val repeatRow = row().apply { setPadding(0, dp(6), 0, dp(4)) }
+        fun paintRepeat() {
+            repeatRow.removeAllViews()
+            listOf(Repeat.NONE to L("لأ", "No"), Repeat.DAILY to L("كل يوم", "Daily"), Repeat.WEEKLY to L("كل أسبوع", "Weekly"))
+                .forEach { (rep, name) ->
+                    repeatRow.addView(Ui.chip(this, name, chosenRepeat == rep) { chosenRepeat = rep; paintRepeat() },
+                        LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
                 }
-                radioIds[rb.id] = rep
-                group.addView(rb)
-                if (rep == Repeat.NONE) rb.isChecked = true
-            }
-        box.addView(group)
+        }
+        paintRepeat()
+        box.addView(repeatRow)
 
-        val dialog = AlertDialog.Builder(this)
+        val dialog = Sheet.Builder(this)
             .setTitle(L("مهمة جديدة", "New task"))
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(L("حفظ", "Save"), null)
             .setNegativeButton(L("إلغاء", "Cancel"), null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
                 val title = input.text.toString().trim()
                 if (title.isEmpty()) { input.error = L("اكتب المهمة الأول", "Type the task first"); return@setOnClickListener }
                 val t = Task(
                     title = title, day = viewDay, catId = catId, reminderMin = reminder, deadlineMin = ownDeadline,
-                    alarm = alarm && reminder != null, repeat = radioIds[group.checkedRadioButtonId] ?: Repeat.NONE
+                    alarm = alarm && reminder != null, repeat = chosenRepeat
                 )
                 tasks.add(t)
                 save()
@@ -2218,7 +2218,7 @@ class MainActivity : Activity() {
     }
 
     private fun askAddAnother(catId: String) {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(L("تضيف مهمة تانية؟", "Add another task?"))
             .setPositiveButton(L("أيوه", "Yes")) { _, _ -> newTaskDialog(catId) }
             .setNegativeButton(L("لأ، خلصت", "No, done")) { _, _ ->
@@ -2243,13 +2243,13 @@ class MainActivity : Activity() {
             render()
         }
         if (t.repeat == Repeat.NONE) {
-            AlertDialog.Builder(this)
+            Sheet.Builder(this)
                 .setTitle(L("تمسح \"${t.title}\"؟", "Delete \"${t.title}\"?"))
                 .setPositiveButton(L("امسح", "Delete")) { _, _ -> remove(listOf(t)) }
                 .setNegativeButton(L("لأ", "No"), null)
                 .show()
         } else {
-            AlertDialog.Builder(this)
+            Sheet.Builder(this)
                 .setTitle("\"${t.title}\"")
                 .setItems(arrayOf(
                     L("امسحها اليوم ده بس", "Delete this day only"),
@@ -2379,11 +2379,11 @@ class MainActivity : Activity() {
             if (m.daily) { m.daily = false; m.everyH = 0; if (m.day == null) m.day = today; render() }
             else {
                 val cal = Days.calendarOf(m.day ?: today)
-                val dlg = DatePickerDialog(this, { _, y, mo, d ->
+                val dlg = DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, mo, d ->
                     m.day = "%04d-%02d-%02d".format(Locale.US, y, mo + 1, d); render()
                 }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
                 dlg.datePicker.minDate = Days.calendarOf(today).timeInMillis
-                dlg.show()
+                Ui.skinPicker(dlg)
             }
         }, matchWrap(6))
         content.addView(choiceCard("🔁", L("كل يوم في الميعاد ده", "Every day at this time"), null, m.daily && m.everyH == 0, pink) {
@@ -2443,7 +2443,7 @@ class MainActivity : Activity() {
         content.addView(label("✔  " + L("حفظ", "Save"), 17f, Color.BLACK, bold = true).apply {
             gravity = Gravity.CENTER
             setPadding(dp(12), dp(15), dp(12), dp(15))
-            background = rounded(pink, radius = 28)
+            background = rounded(accent, radius = 40)
             setOnClickListener {
                 val text = input.text.toString().trim()
                 if (text.isEmpty()) { input.error = L("اكتب التذكرة الأول", "Write the reminder first"); return@setOnClickListener }
@@ -2511,7 +2511,7 @@ class MainActivity : Activity() {
             actions.addView(label(L("امسح نهائي", "Delete forever"), 13f, red).apply {
                 setPadding(dp(10), dp(8), dp(10), dp(8))
                 setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity)
+                    Sheet.Builder(this@MainActivity)
                         .setTitle(L("تمسحها نهائي؟", "Delete forever?"))
                         .setPositiveButton(L("امسح", "Delete")) { _, _ -> Trash.remove(this@MainActivity, item.id, true); render() }
                         .setNegativeButton(L("لأ", "No"), null).show()
@@ -2519,7 +2519,7 @@ class MainActivity : Activity() {
             })
             actions.addView(label("↩  " + L("رجّع", "Restore"), 14f, Color.BLACK, bold = true).apply {
                 setPadding(dp(16), dp(8), dp(16), dp(8))
-                background = rounded(green, radius = 18)
+                background = rounded(accent, radius = 40)
                 setOnClickListener { restore(item) }
             })
             card.addView(actions, matchWrap())
@@ -2528,7 +2528,7 @@ class MainActivity : Activity() {
         content.addView(label(L("فضّي السلة", "Empty the bin"), 14f, red).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(8))
             setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
+                Sheet.Builder(this@MainActivity)
                     .setTitle(L("تمسح كل اللي في السلة نهائي؟", "Delete everything in the bin?"))
                     .setPositiveButton(L("امسح", "Delete")) { _, _ -> Trash.empty(this@MainActivity); render() }
                     .setNegativeButton(L("لأ", "No"), null).show()
@@ -2686,14 +2686,14 @@ class MainActivity : Activity() {
             box.addView(r)
         }
         paintIcons()
-        val dialog = AlertDialog.Builder(this)
+        val dialog = Sheet.Builder(this)
             .setTitle(if (existing == null) L("قسم ملاحظات جديد", "New notes folder") else L("تعديل القسم", "Edit folder"))
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton(L("حفظ", "Save"), null)
             .setNegativeButton(L("إلغاء", "Cancel"), null)
             .create()
         dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
                 val n = name.text.toString().trim()
                 if (n.isEmpty()) { name.error = L("اكتب اسم القسم", "Enter a name"); return@setOnClickListener }
                 val all = Notes.folders(this)
@@ -2722,7 +2722,7 @@ class MainActivity : Activity() {
     }
 
     private fun folderMenu(f: NoteFolder) {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setTitle(f.icon + "  " + f.name)
             .setItems(arrayOf(
                 L("تعديل الاسم واللون", "Edit name and color"),
@@ -2743,7 +2743,7 @@ class MainActivity : Activity() {
                             Notes.saveFolders(this, all); render()
                         }
                     }
-                    4 -> AlertDialog.Builder(this)
+                    4 -> Sheet.Builder(this)
                         .setTitle(L("تمسح \"${f.name}\" وملاحظاته؟", "Delete \"${f.name}\" and its notes?"))
                         .setMessage(L("هيروح لسلة المهملات ${Trash.KEEP_DAYS} أيام", "It goes to the bin for ${Trash.KEEP_DAYS} days"))
                         .setPositiveButton(L("امسح", "Delete")) { _, _ ->
@@ -2834,7 +2834,7 @@ class MainActivity : Activity() {
         val f = Notes.folders(this).firstOrNull { it.id == n.folderId }
         val color = f?.let { folderColor(it) } ?: accent
         header(f?.let { it.icon + "  " + it.name } ?: "", color, showBack = true) {
-            AlertDialog.Builder(this).setItems(arrayOf(
+            Sheet.Builder(this).setItems(arrayOf(
                 "🗑 " + L("امسح الملاحظة", "Delete note"), "📂 " + L("انقلها لقسم تاني", "Move to another folder")
             )) { _, w ->
                 if (w == 0) {
@@ -2848,7 +2848,7 @@ class MainActivity : Activity() {
                     back()
                 } else {
                     val folders = Notes.folders(this)
-                    AlertDialog.Builder(this).setItems(folders.map { it.icon + " " + it.name }.toTypedArray()) { _, i ->
+                    Sheet.Builder(this).setItems(folders.map { it.icon + " " + it.name }.toTypedArray()) { _, i ->
                         commitNoteEdits()
                         val all = Notes.notes(this)
                         all.firstOrNull { it.id == n.id }?.folderId = folders[i].id
@@ -2864,6 +2864,7 @@ class MainActivity : Activity() {
 
         val title = EditText(this).apply {
             setText(n.title)
+            tag = "plain"
             hint = L("العنوان", "Title")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f)
             setTextColor(white); setHintTextColor(starOff)
@@ -2875,6 +2876,7 @@ class MainActivity : Activity() {
         content.addView(title, matchWrap())
         val body = EditText(this).apply {
             setText(n.body)
+            tag = "plain"
             hint = L("اكتب ملاحظتك... (اكتب 1. في أول السطر وهتبقى قايمة مرقّمة)", "Write your note... (start a line with 1. for a numbered list)")
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
             setTextColor(white); setHintTextColor(starOff)
@@ -2902,7 +2904,7 @@ class MainActivity : Activity() {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 0, 0, 0)) }
                 contentDescription = L("شيل الصورة", "Remove picture")
                 setOnClickListener {
-                    AlertDialog.Builder(this@MainActivity).setTitle(L("تشيل الصورة دي؟", "Remove this picture?"))
+                    Sheet.Builder(this@MainActivity).setTitle(L("تشيل الصورة دي؟", "Remove this picture?"))
                         .setPositiveButton(L("شيل", "Remove")) { _, _ ->
                             commitNoteEdits()
                             val all = Notes.notes(this@MainActivity)
@@ -2916,52 +2918,37 @@ class MainActivity : Activity() {
             return frame
         }
 
-        // Pictures placed beside the text sit in a column on the left or right, like in the PDF.
-        fun sideColumn(pos: Int): LinearLayout? {
-            val items = n.images.withIndex().filter { (n.positions[it.value] ?: 0) == pos }
-            if (items.isEmpty()) return null
-            val pct = minOf(55, items.maxOf { n.sizes[it.value] ?: 40 })
-            val col = column()
-            items.forEach { (i, img) ->
-                pictureFrame(i, img)?.let { col.addView(it, matchWrap(if (col.childCount == 0) 0 else 8)) }
-            }
-            col.tag = full * pct / 100
-            return col
-        }
-        var leftCol = sideColumn(1)
-        var rightCol = sideColumn(2)
-        // The picture on the text's starting side (right for Arabic, left for English) lets the text flow under it.
-        val naturalIsRight = Lang.isArabic
-        val wrapOnRight = if (naturalIsRight) rightCol != null else leftCol == null
-        val wrapCol = if (wrapOnRight) rightCol else leftCol
-        if (wrapOnRight) rightCol = null else leftCol = null
-        val flip = wrapCol != null && wrapOnRight != naturalIsRight
+        // Pictures "beside the text" float inside the text itself: the text runs around them and
+        // continues under them, like in a Word or PDF page.
+        val sideImgs = n.images.withIndex().filter { (n.positions[it.value] ?: 0) != 0 }
         var bodyView: View = body
-        if (wrapCol != null) {
-            val width = wrapCol.tag as Int
-            val gap = dp(10)
-            val frame = FrameLayout(this).apply { layoutDirection = direction() }
+        if (sideImgs.isNotEmpty()) {
+            val wrapOnRight = (n.positions[sideImgs.first().value] ?: 2) == 2
+            val naturalIsRight = Lang.isArabic
+            val flip = wrapOnRight != naturalIsRight
+            val pct = minOf(55, sideImgs.maxOf { n.sizes[it.value] ?: 40 })
+            val width = full * pct / 100
+            val wrapCol = column()
+            sideImgs.forEach { (i, img) ->
+                pictureFrame(i, img)?.let { wrapCol.addView(it, matchWrap(if (wrapCol.childCount == 0) 0 else 8)) }
+            }
+            val gap = dp(12)
+            // Physical left/right, whatever the app language is.
+            val frame = FrameLayout(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
             frame.addView(body, FrameLayout.LayoutParams(-1, -2))
-            frame.addView(wrapCol, FrameLayout.LayoutParams(width, -2, Gravity.TOP or Gravity.START))
+            frame.addView(wrapCol, FrameLayout.LayoutParams(width, -2, Gravity.TOP or (if (wrapOnRight) Gravity.RIGHT else Gravity.LEFT)))
             fun apply() {
+                if (wrapCol.height <= 0) return
                 val lineH = body.lineHeight.coerceAtLeast(1)
                 val need = wrapCol.height + dp(8)
                 body.minHeight = need
-                if (wrapCol.height > 0) applyTextWrap(body, (need + lineH - 1) / lineH, width + gap, flip)
+                applyTextWrap(body, (need + lineH - 1) / lineH, width + gap, flip)
             }
             ListContinuerHook.after(body) { body.post { apply() } }
             frame.post { apply(); body.post { apply() } }
             bodyView = frame
         }
-        if (leftCol == null && rightCol == null) {
-            content.addView(bodyView, matchWrap())
-        } else {
-            val r = row().apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.TOP }
-            leftCol?.let { r.addView(it, LinearLayout.LayoutParams(it.tag as Int, -2).apply { marginEnd = dp(10) }) }
-            r.addView(bodyView, LinearLayout.LayoutParams(0, -2, 1f))
-            rightCol?.let { r.addView(it, LinearLayout.LayoutParams(it.tag as Int, -2).apply { marginStart = dp(10) }) }
-            content.addView(r, matchWrap())
-        }
+        content.addView(bodyView, matchWrap())
 
         // Pictures under the text
         n.images.forEachIndexed { i, img ->
@@ -3054,7 +3041,7 @@ class MainActivity : Activity() {
                 n.sizes[img] = if ((n.positions[img] ?: 0) != 0) minOf(p, 55) else p
             })
         }
-        AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, w ->
+        Sheet.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, w ->
             val all = Notes.notes(this)
             val n = all.firstOrNull { it.id == noteId } ?: return@setItems
             val img = n.images.getOrNull(index) ?: return@setItems
@@ -3097,7 +3084,7 @@ class MainActivity : Activity() {
     private fun bgFile() = File(filesDir, "background.jpg")
 
     private fun backgroundMenu() {
-        AlertDialog.Builder(this)
+        Sheet.Builder(this)
             .setItems(arrayOf(L("اختار صورة", "Choose a photo"), L("رجّع الخلفية السودا", "Back to black"))) { _, which ->
                 if (which == 0) {
                     val pick = Intent(Intent.ACTION_GET_CONTENT).apply {

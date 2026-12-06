@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">&#8206;With Me - تذكّر</string>
+    <string name="quick_note">ملاحظة سريعة</string>
+    <string name="quick_note_widget">With Me - ملاحظة سريعة</string>
 </resources>

@@ -1378,6 +1378,12 @@ class MainActivity : Activity() {
         }
         if (phase == StudyTimer.IDLE) {
             card.addView(timerButton("▶  " + L("ابدأ", "Start"), accent) { StudyTimer.start(this@MainActivity) }, matchWrap(14))
+            card.addView(label("🎯 " + L("ابدأ بوضع التركيز", "Start in focus mode"), 14f, white).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = Ui.shape(Color.TRANSPARENT, Color.argb(110, 154, 160, 166), Ui.pill(this@MainActivity), 1.5f)
+                setOnClickListener { StudyTimer.start(this@MainActivity); focusMode() }
+            }, matchWrap(8))
         } else {
             val paused = StudyTimer.isPaused(this)
             if (paused) card.addView(label("⏸ " + L("متوقف مؤقتاً", "Paused"), 13f, gold).apply { gravity = Gravity.CENTER }, matchWrap(8))
@@ -1390,8 +1396,60 @@ class MainActivity : Activity() {
             btns.addView(timerButton("■  " + L("إنهاء", "End"), red) { StudyTimer.stop(this@MainActivity) },
                 LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(10) })
             card.addView(btns, matchWrap(14))
+            card.addView(label("🎯 " + L("وضع التركيز", "Focus mode"), 14f, white).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = Ui.shape(Color.TRANSPARENT, Color.argb(110, 154, 160, 166), Ui.pill(this@MainActivity), 1.5f)
+                setOnClickListener { focusMode() }
+            }, matchWrap(8))
         }
         content.addView(card, matchWrap(12))
+    }
+
+    /** Focus mode: a plain black screen with only the timer, to study without distractions. */
+    private fun focusMode() {
+        val dlg = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0A0A0A")) }
+        root.addView(StarsView(this), FrameLayout.LayoutParams(-1, -1))
+        val col = column().apply { gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24)) }
+        val phaseLabel = label("", 16f, Color.parseColor("#A0A0A0")).apply { gravity = Gravity.CENTER }
+        val big = label("", 64f, Color.WHITE, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(18), 0, dp(30)) }
+        val btns = row().apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
+        val pauseBtn = Ui.secondaryButton(this, "")
+        val endBtn = Ui.primaryButton(this, "")
+        btns.addView(pauseBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        btns.addView(endBtn, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(12) })
+        col.addView(phaseLabel); col.addView(big); col.addView(btns, LinearLayout.LayoutParams(dp(300), -2))
+        root.addView(col, FrameLayout.LayoutParams(-1, -1))
+        val exit = label("✕", 22f, Color.parseColor("#A0A0A0")).apply {
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            setOnClickListener { dlg.dismiss() }
+        }
+        root.addView(exit, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(24) })
+        dlg.setContentView(root)
+        dlg.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val h = Handler(Looper.getMainLooper())
+        fun refresh() {
+            val phase = StudyTimer.phase(this)
+            if (phase == StudyTimer.IDLE) { dlg.dismiss(); return }
+            val paused = StudyTimer.isPaused(this)
+            phaseLabel.text = (if (phase == StudyTimer.BREAK) L("راحة ☕", "Break ☕") else L("مذاكرة", "Studying") +
+                StudyTimer.taskTitle(this).let { if (it.isBlank()) "" else " · $it" }) + if (paused) "  ⏸" else ""
+            big.text = clock(StudyTimer.remainingMs(this))
+            pauseBtn.text = if (paused) L("كمّل", "Resume") else L("إيقاف مؤقت", "Pause")
+            endBtn.text = L("إنهاء", "End")
+        }
+        pauseBtn.setOnClickListener {
+            if (StudyTimer.isPaused(this)) StudyTimer.resume(this) else StudyTimer.pause(this)
+            refresh()
+        }
+        endBtn.setOnClickListener { StudyTimer.stop(this); dlg.dismiss() }
+        val tick = object : Runnable { override fun run() { if (dlg.isShowing) { refresh(); h.postDelayed(this, 500) } } }
+        dlg.setOnDismissListener { h.removeCallbacksAndMessages(null); render() }
+        refresh()
+        dlg.show()
+        h.postDelayed(tick, 500)
     }
 
     /** Slider in 5-minute steps from 5 up to max. */
@@ -1593,18 +1651,21 @@ class MainActivity : Activity() {
         return r
     }
 
+    /** Inline time picker: the same three wheels as the alarm sheet (Hour / Minute / AM-PM). */
     private fun timePickerView(initial: Int, onChange: (Int) -> Unit): View {
-        val tp = android.widget.TimePicker(this)
-        tp.setIs24HourView(false)
-        tp.hour = initial / 60
-        tp.minute = initial % 60
-        tp.setOnTimeChangedListener { _, h, m -> onChange(h * 60 + m) }
-        val box = FrameLayout(this).apply {
+        val h24 = initial / 60
+        val hourW = WheelView(this, (1..12).map { it.toString() }, true, (if (h24 % 12 == 0) 12 else h24 % 12) - 1)
+        val minW = WheelView(this, (0..59).map { "%02d".format(it) }, true, initial % 60)
+        val apW = WheelView(this, listOf("AM", "PM"), false, if (h24 >= 12) 1 else 0)
+        fun report() { onChange(((hourW.selected() + 1) % 12 + if (apW.selected() == 1) 12 else 0) * 60 + minW.selected()) }
+        listOf(hourW, minW, apW).forEach { it.onSettled = { report() } }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             background = rounded(cardColor(), radius = 18)
-            setPadding(dp(4), dp(8), dp(4), dp(8))
+            setPadding(dp(8), dp(6), dp(8), dp(6))
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        box.addView(tp, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL))
+        listOf(hourW, minW, apW).forEach { box.addView(it, LinearLayout.LayoutParams(0, -2, 1f)) }
         return box
     }
 

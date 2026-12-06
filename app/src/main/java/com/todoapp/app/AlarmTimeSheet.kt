@@ -31,7 +31,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /** Look of the alarm time sheet: near-black with tiny white stars and a faint green glow from the top. */
-private class StarsView(context: Context) : View(context) {
+class StarsView(context: Context) : View(context) {
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stars: List<FloatArray> = run {
         val r = java.util.Random(11)
@@ -64,6 +64,8 @@ class WheelView(context: Context, private val items: List<String>, private val l
     private var tracker: VelocityTracker? = null
     private var lastY = 0f
     private var lastTick = -1
+    /** Called when the wheel comes to rest on a row. */
+    var onSettled: (() -> Unit)? = null
 
     private fun count() = items.size
     private fun wrap(i: Int) = ((i % count()) + count()) % count()
@@ -143,6 +145,9 @@ class WheelView(context: Context, private val items: List<String>, private val l
             duration = (180 + 60 * abs(target - pos)).toLong().coerceAtMost(700)
             interpolator = DecelerateInterpolator(1.6f)
             addUpdateListener { pos = it.animatedValue as Float; tick(); invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { onSettled?.invoke() }
+            })
             start()
         }
     }

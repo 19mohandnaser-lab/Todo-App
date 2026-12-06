@@ -2931,8 +2931,11 @@ class MainActivity : Activity() {
         var leftCol = sideColumn(1)
         var rightCol = sideColumn(2)
         // The picture on the text's starting side (right for Arabic, left for English) lets the text flow under it.
-        val wrapCol = if (Lang.isArabic) rightCol else leftCol
-        if (Lang.isArabic) rightCol = null else leftCol = null
+        val naturalIsRight = Lang.isArabic
+        val wrapOnRight = if (naturalIsRight) rightCol != null else leftCol == null
+        val wrapCol = if (wrapOnRight) rightCol else leftCol
+        if (wrapOnRight) rightCol = null else leftCol = null
+        val flip = wrapCol != null && wrapOnRight != naturalIsRight
         var bodyView: View = body
         if (wrapCol != null) {
             val width = wrapCol.tag as Int
@@ -2944,7 +2947,7 @@ class MainActivity : Activity() {
                 val lineH = body.lineHeight.coerceAtLeast(1)
                 val need = wrapCol.height + dp(8)
                 body.minHeight = need
-                applyTextWrap(body, (need + lineH - 1) / lineH, width + gap)
+                if (wrapCol.height > 0) applyTextWrap(body, (need + lineH - 1) / lineH, width + gap, flip)
             }
             ListContinuerHook.after(body) { body.post { apply() } }
             frame.post { apply(); body.post { apply() } }
@@ -3006,9 +3009,17 @@ class MainActivity : Activity() {
     }
 
     /** Makes the first [totalLines] lines of the text leave [margin] pixels free, so a picture can sit there. */
-    private fun applyTextWrap(body: EditText, totalLines: Int, margin: Int) {
+    private fun applyTextWrap(body: EditText, totalLines: Int, margin: Int, flip: Boolean) {
         val ed = body.text ?: return
         ed.getSpans(0, ed.length, WrapSpan::class.java).forEach { ed.removeSpan(it) }
+        ed.getSpans(0, ed.length, android.text.style.AlignmentSpan::class.java).forEach { ed.removeSpan(it) }
+        // Picture on the side opposite to where lines start: lines start on the other side, aligned back to this one.
+        body.textDirection = if (!flip) View.TEXT_DIRECTION_FIRST_STRONG
+            else if (Lang.isArabic) View.TEXT_DIRECTION_LTR else View.TEXT_DIRECTION_RTL
+        if (flip && ed.isNotEmpty()) {
+            ed.setSpan(android.text.style.AlignmentSpan.Standard(android.text.Layout.Alignment.ALIGN_OPPOSITE), 0, ed.length,
+                android.text.Spannable.SPAN_PARAGRAPH)
+        }
         val layout = body.layout
         var remaining = totalLines
         var start = 0

@@ -1695,6 +1695,55 @@ class MainActivity : Activity() {
         header(L("الإحصائيات", "Stats"))
         val days = (6 downTo 0).map { Days.offset(today, -it) }
 
+        // Weekly summary: tiles, then a bar for each day of studying and of prayers.
+        val weekT = tasks.filter { it.day in days }
+        val studyMins = days.map { store.studyMinutes(it) }
+        val prayed = weekT.count { it.fixedKey in Prayer.prayers && it.done }
+        val doneAll = weekT.count { it.fixedKey == null && it.done }
+        sectionTitle(L("ملخص الأسبوع", "Week summary"))
+        val tiles = row()
+        fun tile(icon: String, big: String, small: String) = column().apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+            background = rounded(cardColor())
+            addView(label(icon, 20f).apply { gravity = Gravity.CENTER })
+            addView(label(big, 20f, accent, bold = true).apply { gravity = Gravity.CENTER })
+            addView(label(small, 11f, sub).apply { gravity = Gravity.CENTER })
+        }
+        tiles.addView(tile("📚", Days.minutesLabel(studyMins.sum()), L("مذاكرة", "Studied")), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        tiles.addView(tile("✅", "$doneAll", L("مهمة خلصت", "Tasks done")), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        tiles.addView(tile("🕌", "$prayed/35", L("صلاة", "Prayers")), LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(tiles, matchWrap(4))
+
+        fun dayBars(title: String, values: List<Int>, valueText: (Int) -> String) {
+            sectionTitle(title)
+            val card = column().apply {
+                setPadding(dp(14), dp(14), dp(14), dp(10))
+                background = rounded(cardColor())
+            }
+            val bars = row().apply { gravity = Gravity.BOTTOM }
+            val labels = row()
+            val top = maxOf(1, values.maxOrNull() ?: 1)
+            val barMax = dp(90)
+            days.forEachIndexed { i, d ->
+                val v = values[i]
+                val cell = column().apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL }
+                cell.addView(label(if (v > 0) valueText(v) else "", 10f, sub).apply { gravity = Gravity.CENTER })
+                cell.addView(View(this).apply {
+                    background = rounded(if (d == today) accent else withAlpha(accent, 0.55f), radius = 4)
+                }, LinearLayout.LayoutParams(dp(18), maxOf(dp(3), barMax * v / top)).apply { topMargin = dp(3) })
+                bars.addView(cell, LinearLayout.LayoutParams(0, barMax + dp(18), 1f))
+                val wd = java.text.SimpleDateFormat("EEE", if (Lang.isArabic) Locale("ar", "EG") else Locale.ENGLISH)
+                    .format(Days.calendarOf(d).time)
+                labels.addView(label(wd, 10f, sub).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+            card.addView(bars, matchWrap()); card.addView(labels, matchWrap(6))
+            content.addView(card, matchWrap())
+        }
+        dayBars(L("المذاكرة كل يوم", "Study each day"), studyMins) { Days.minutesLabel(it) }
+        dayBars(L("الصلوات كل يوم (من 5)", "Prayers each day (of 5)"),
+            days.map { d -> tasks.count { it.day == d && it.fixedKey in Prayer.prayers && it.done } }) { "$it" }
+
         sectionTitle(L("آخر 7 أيام", "Last 7 days"))
         val chart = column().apply {
             setPadding(dp(14), dp(14), dp(14), dp(10))

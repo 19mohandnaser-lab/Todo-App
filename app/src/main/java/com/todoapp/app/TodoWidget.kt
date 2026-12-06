@@ -38,6 +38,21 @@ class TodoWidget : AppWidgetProvider() {
             intArrayOf(R.id.row0, R.id.row1, R.id.row2, R.id.row3, R.id.row4, R.id.row5)
         }
 
+        /** "Next prayer: Asr 2:36 PM · in 1h 20m" from today's prayer tasks. */
+        private fun nextPrayerLine(ctx: Context): String {
+            PrayerTimes.load(ctx)
+            val now = Days.nowMinute()
+            val t = PrayerTimes.forDay(Days.today())
+            val list = listOf("fajr" to t[0], "dhuhr" to t[2], "asr" to t[3], "maghrib" to t[4], "isha" to t[5])
+            val next = list.firstOrNull { it.second > now }
+            val (key, at, tomorrow) = if (next != null) Triple(next.first, next.second, false)
+                else Triple("fajr", PrayerTimes.forDay(Days.offset(Days.today(), 1))[0], true)
+            val left = at - now + if (tomorrow) 24 * 60 else 0
+            val h = left / 60; val m = left % 60
+            val inText = if (h > 0) Lang.t("بعد ${h}س ${m}د", "in ${h}h ${m}m") else Lang.t("بعد ${m} دقيقة", "in $m min")
+            return "🕌 " + Prayer.name(key) + " " + Days.timeLabel(at) + " · " + inText
+        }
+
         fun updateAll(ctx: Context, given: List<Task>?) {
             val manager = AppWidgetManager.getInstance(ctx)
             val ids = manager.getAppWidgetIds(ComponentName(ctx, TodoWidget::class.java))
@@ -51,6 +66,7 @@ class TodoWidget : AppWidgetProvider() {
             val views = RemoteViews(ctx.packageName, R.layout.widget_today)
             views.setTextViewText(R.id.widget_title, Lang.t("النهارده", "Today"))
             views.setTextViewText(R.id.widget_count, Lang.t("$done من ${todays.size}", "$done of ${todays.size}"))
+            views.setTextViewText(R.id.widget_prayer, nextPrayerLine(ctx))
             val open = PendingIntent.getActivity(
                 ctx, 1, Intent(ctx, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

@@ -88,6 +88,7 @@ class MainActivity : Activity() {
     private val reqNotePdf = 20
     private val reqMemoAudio = 21
     private val reqStatsExport = 22
+    private val reqMic = 23
     private var pdfFolderId: String? = null
 
     private lateinit var store: TaskStore
@@ -293,6 +294,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        finishRecording(redraw = false)
+        stopNotePlayback()
         stopAdhanPreview()
         try { previewing?.stop() } catch (e: Exception) { }
         commitTaskEdits()
@@ -3219,6 +3222,142 @@ class MainActivity : Activity() {
         content.addView(cols, matchWrap())
     }
 
+    // ---- Voice recordings inside a note ----
+    private var recorder: android.media.MediaRecorder? = null
+    private var recFile: String? = null
+    private var recNoteId: String? = null
+    private var recStartedAt = 0L
+    private var recLabel: TextView? = null
+    private var notePlayer: android.media.MediaPlayer? = null
+    private var playingAudio: String? = null
+
+    private fun audioLength(name: String): String = try {
+        val r = android.media.MediaMetadataRetriever()
+        r.setDataSource(Notes.image(this, name).absolutePath)
+        val ms = r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        r.release()
+        "%d:%02d".format(Locale.US, ms / 60000, (ms / 1000) % 60)
+    } catch (e: Exception) { "" }
+
+    private fun stopNotePlayback() {
+        try { notePlayer?.stop() } catch (e: Exception) { }
+        try { notePlayer?.release() } catch (e: Exception) { }
+        notePlayer = null; playingAudio = null
+    }
+
+    private fun startRecording(noteId: String) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), reqMic)
+            Toast.makeText(this, L("اسمح بالميكروفون وبعدين دوس سجّل", "Allow the microphone, then tap Record"), Toast.LENGTH_LONG).show()
+            return
+        }
+        stopNotePlayback()
+        val name = "rec_" + System.currentTimeMillis() + ".m4a"
+        try {
+            val r = if (Build.VERSION.SDK_INT >= 31) android.media.MediaRecorder(this) else @Suppress("DEPRECATION") android.media.MediaRecorder()
+            r.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            r.setAudioEncodingBitRate(96_000)
+            r.setOutputFile(Notes.image(this, name).absolutePath)
+            r.prepare(); r.start()
+            recorder = r; recFile = name; recNoteId = noteId; recStartedAt = System.currentTimeMillis()
+            handler.post(recTicker)
+        } catch (e: Exception) {
+            try { recorder?.release() } catch (x: Exception) { }
+            recorder = null; recFile = null
+            Notes.image(this, name).delete()
+            Toast.makeText(this, L("مقدرتش أبدأ التسجيل", "Couldn't start recording"), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val recTicker = object : Runnable {
+        override fun run() {
+            if (recorder == null) return
+            val s = (System.currentTimeMillis() - recStartedAt) / 1000
+            recLabel?.text = "⏹ " + L("إيقاف التسجيل", "Stop") + "  ·  %d:%02d".format(Locale.US, s / 60, s % 60)
+            handler.postDelayed(this, 500)
+        }
+    }
+
+    /** Stops the recording and attaches it to its note. */
+    private fun finishRecording(redraw: Boolean = true) {
+        val r = recorder ?: return
+        val name = recFile; val id = recNoteId
+        recorder = null; recFile = null
+        handler.removeCallbacks(recTicker)
+        var ok = true
+        try { r.stop() } catch (e: Exception) { ok = false }
+        try { r.release() } catch (e: Exception) { }
+        if (name == null || id == null) return
+        if (!ok || System.currentTimeMillis() - recStartedAt < 800) { Notes.image(this, name).delete() }
+        else {
+            commitNoteEdits()
+            val all = Notes.notes(this)
+            all.firstOrNull { it.id == id }?.let { it.audios.add(name); it.updatedAt = System.currentTimeMillis() }
+            Notes.saveNotes(this, all)
+        }
+        if (redraw) render()
+    }
+
+    private fun noteVoiceSection(n: Note) {
+        val box = column().apply { setPadding(0, dp(8), 0, 0) }
+        n.audios.forEachIndexed { i, a ->
+            val r = row().apply {
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = rounded(cardColor())
+            }
+            val playing = playingAudio == a
+            r.addView(label(if (playing) "⏸" else "▶", 20f, accent).apply {
+                setPadding(0, 0, dp(12), 0)
+                setOnClickListener {
+                    val was = playing
+                    stopNotePlayback()
+                    if (!was) {
+                        try {
+                            notePlayer = android.media.MediaPlayer().apply {
+                                setDataSource(Notes.image(this@MainActivity, a).absolutePath)
+                                setOnCompletionListener { stopNotePlayback(); render() }
+                                prepare(); start()
+                            }
+                            playingAudio = a
+                        } catch (e: Exception) { stopNotePlayback() }
+                    }
+                    commitNoteEdits(); render()
+                }
+            })
+            r.addView(label("🎙 " + L("تسجيل ${i + 1}", "Recording ${i + 1}") + "  ·  " + audioLength(a), 14f), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(label("✕", 16f, sub).apply {
+                setPadding(dp(10), 0, 0, 0)
+                setOnClickListener {
+                    Sheet.Builder(this@MainActivity).setTitle(L("تمسح التسجيل ده؟", "Delete this recording?"))
+                        .setPositiveButton(L("امسح", "Delete")) { _, _ ->
+                            commitNoteEdits(); stopNotePlayback()
+                            val all = Notes.notes(this@MainActivity)
+                            all.firstOrNull { it.id == n.id }?.let { it.audios.remove(a); it.updatedAt = System.currentTimeMillis() }
+                            Notes.saveNotes(this@MainActivity, all)
+                            Notes.image(this@MainActivity, a).delete()
+                            render()
+                        }.setNegativeButton(L("لأ", "No"), null).show()
+                }
+            })
+            box.addView(r, matchWrap(6))
+        }
+        val recording = recorder != null && recNoteId == n.id
+        val btn = label(if (recording) "⏹ " + L("إيقاف التسجيل", "Stop") else "🎙 " + L("سجّل صوتك", "Record your voice"), 15f,
+            if (recording) Color.BLACK else white, bold = recording).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = if (recording) Ui.shape(Ui.RED, null, Ui.pill(this@MainActivity))
+                         else Ui.shape(Color.TRANSPARENT, Color.argb(110, 154, 160, 166), Ui.pill(this@MainActivity), 1.5f)
+            setOnClickListener { if (recorder != null) finishRecording() else { commitNoteEdits(); startRecording(n.id); render() } }
+        }
+        recLabel = if (recording) btn else null
+        box.addView(btn, matchWrap(6))
+        content.addView(box, matchWrap())
+    }
+
     private fun renderNote(id: String) {
         val n = Notes.notes(this).firstOrNull { it.id == id } ?: run { back(); return }
         val f = Notes.folders(this).firstOrNull { it.id == n.folderId }
@@ -3339,6 +3478,7 @@ class MainActivity : Activity() {
             bodyView = frame
         }
         content.addView(bodyView, matchWrap())
+        noteVoiceSection(n)
 
         // Pictures under the text
         n.images.forEachIndexed { i, img ->

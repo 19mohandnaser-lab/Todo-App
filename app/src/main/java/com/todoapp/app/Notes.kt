@@ -43,14 +43,16 @@ class Note(
     val images: MutableList<String> = mutableListOf(), // file names in files/notes
     val sizes: MutableMap<String, Int> = mutableMapOf(), // picture file -> percent of the page width
     val positions: MutableMap<String, Int> = mutableMapOf(), // 0 below the text, 1 beside it on the left, 2 on the right
-    var updatedAt: Long = System.currentTimeMillis()
+    var updatedAt: Long = System.currentTimeMillis(),
+    val audios: MutableList<String> = mutableListOf() // voice recordings: file names in files/notes
 ) {
-    fun isEmpty() = title.isBlank() && body.isBlank() && images.isEmpty()
+    fun isEmpty() = title.isBlank() && body.isBlank() && images.isEmpty() && audios.isEmpty()
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("folderId", folderId).put("title", title).put("body", body)
         .put("images", JSONArray().apply { images.forEach { put(it) } })
         .put("sizes", JSONObject().apply { sizes.forEach { (k, v) -> put(k, v) } })
         .put("positions", JSONObject().apply { positions.forEach { (k, v) -> put(k, v) } }).put("updatedAt", updatedAt)
+        .put("audios", JSONArray().apply { audios.forEach { put(it) } })
 
     companion object {
         fun fromJson(o: JSONObject): Note {
@@ -59,7 +61,8 @@ class Note(
                 MutableList(imgs.length()) { imgs.getString(it) },
                 mutableMapOf<String, Int>().also { m -> o.optJSONObject("sizes")?.let { s -> s.keys().forEach { k -> m[k] = s.getInt(k) } } },
                 mutableMapOf<String, Int>().also { m -> o.optJSONObject("positions")?.let { s -> s.keys().forEach { k -> m[k] = s.getInt(k) } } },
-                o.optLong("updatedAt"))
+                o.optLong("updatedAt"),
+                (o.optJSONArray("audios") ?: JSONArray()).let { a -> MutableList(a.length()) { a.getString(it) } })
         }
     }
 }

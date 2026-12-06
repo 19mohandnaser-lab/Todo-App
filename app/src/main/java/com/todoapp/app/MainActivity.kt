@@ -3001,7 +3001,9 @@ class MainActivity : Activity() {
         content.addView(label(L("بتتحفظ لوحدها", "Saved automatically"), 11f, sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }, matchWrap())
     }
 
-    private class WrapSpan(private val lines: Int, private val margin: Int) : android.text.style.LeadingMarginSpan.LeadingMarginSpan2 {
+    // UpdateLayout makes the text re-flow right away when this span is added or removed.
+    private class WrapSpan(private val lines: Int, private val margin: Int) :
+        android.text.style.LeadingMarginSpan.LeadingMarginSpan2, android.text.style.UpdateLayout {
         override fun getLeadingMargin(first: Boolean) = margin
         override fun getLeadingMarginLineCount() = lines
         override fun drawLeadingMargin(c: Canvas, p: Paint, x: Int, dir: Int, top: Int, baseline: Int, bottom: Int,

@@ -2833,12 +2833,11 @@ class MainActivity : Activity() {
             setPadding(0, dp(4), 0, dp(4))
         }
         ListContinuer.attach(body)
-        content.addView(body, matchWrap())
         editingNoteId = n.id; noteTitleField = title; noteBodyField = body
 
-        // Pictures
-        n.images.forEachIndexed { i, img ->
-            val bmp = Notes.thumb(this, img, 1200) ?: return@forEachIndexed
+        val full = resources.displayMetrics.widthPixels - dp(32)
+        fun pictureFrame(i: Int, img: String): FrameLayout? {
+            val bmp = Notes.thumb(this, img, 1200) ?: return null
             val frame = FrameLayout(this)
             frame.addView(ImageView(this).apply {
                 setImageBitmap(bmp); adjustViewBounds = true
@@ -2846,7 +2845,7 @@ class MainActivity : Activity() {
                 setOnClickListener { showImage(img) }
                 setOnLongClickListener { pictureMenu(n.id, i); true }
             }, FrameLayout.LayoutParams(-1, -2))
-            frame.addView(label("✕", 16f, white, bold = true).apply {
+            frame.addView(label("✕", 14f, white, bold = true).apply {
                 gravity = Gravity.CENTER
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(170, 0, 0, 0)) }
                 contentDescription = L("شيل الصورة", "Remove picture")
@@ -2855,20 +2854,50 @@ class MainActivity : Activity() {
                         .setPositiveButton(L("شيل", "Remove")) { _, _ ->
                             commitNoteEdits()
                             val all = Notes.notes(this@MainActivity)
-                            all.firstOrNull { it.id == n.id }?.let { it.images.removeAt(i); it.updatedAt = System.currentTimeMillis() }
+                            all.firstOrNull { it.id == n.id }?.let { it.images.removeAt(i); it.sizes.remove(img); it.positions.remove(img); it.updatedAt = System.currentTimeMillis() }
                             Notes.saveNotes(this@MainActivity, all)
                             Notes.image(this@MainActivity, img).delete()
                             render()
                         }.setNegativeButton(L("لأ", "No"), null).show()
                 }
-            }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+            }, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.TOP or Gravity.END).apply { setMargins(dp(6), dp(6), dp(6), dp(6)) })
+            return frame
+        }
+
+        // Pictures placed beside the text sit in a column on the left or right, like in the PDF.
+        fun sideColumn(pos: Int): LinearLayout? {
+            val items = n.images.withIndex().filter { (n.positions[it.value] ?: 0) == pos }
+            if (items.isEmpty()) return null
+            val pct = minOf(55, items.maxOf { n.sizes[it.value] ?: 40 })
+            val col = column()
+            items.forEach { (i, img) ->
+                pictureFrame(i, img)?.let { col.addView(it, matchWrap(if (col.childCount == 0) 0 else 8)) }
+            }
+            col.tag = full * pct / 100
+            return col
+        }
+        val leftCol = sideColumn(1)
+        val rightCol = sideColumn(2)
+        if (leftCol == null && rightCol == null) {
+            content.addView(body, matchWrap())
+        } else {
+            val r = row().apply { layoutDirection = View.LAYOUT_DIRECTION_LTR; gravity = Gravity.TOP }
+            leftCol?.let { r.addView(it, LinearLayout.LayoutParams(it.tag as Int, -2).apply { marginEnd = dp(10) }) }
+            r.addView(body, LinearLayout.LayoutParams(0, -2, 1f))
+            rightCol?.let { r.addView(it, LinearLayout.LayoutParams(it.tag as Int, -2).apply { marginStart = dp(10) }) }
+            content.addView(r, matchWrap())
+        }
+
+        // Pictures under the text
+        n.images.forEachIndexed { i, img ->
+            if ((n.positions[img] ?: 0) != 0) return@forEachIndexed
+            val frame = pictureFrame(i, img) ?: return@forEachIndexed
             val pct = n.sizes[img] ?: 100
-            val full = resources.displayMetrics.widthPixels - dp(32)
             content.addView(frame, LinearLayout.LayoutParams(full * pct / 100, -2).apply {
                 topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL
             })
         }
-        if (n.images.isNotEmpty()) content.addView(label(L("اضغط ضغطة طويلة على أي صورة عشان تحركها أو تغيّر حجمها", "Long-press a picture to move or resize it"), 11f, sub).apply {
+        if (n.images.isNotEmpty()) content.addView(label(L("اضغط ضغطة طويلة على أي صورة عشان تحطها جنب الكلام أو تغيّر حجمها أو مكانها", "Long-press a picture to put it beside the text, resize or move it"), 11f, sub).apply {
             gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
         }, matchWrap())
 
@@ -2904,8 +2933,13 @@ class MainActivity : Activity() {
         val count = Notes.notes(this).firstOrNull { it.id == noteId }?.images?.size ?: return
         if (index > 0) items.add("⬆  " + L("حرّكها لفوق", "Move up") to { n, _ -> java.util.Collections.swap(n.images, index, index - 1) })
         if (index < count - 1) items.add("⬇  " + L("حرّكها لتحت", "Move down") to { n, _ -> java.util.Collections.swap(n.images, index, index + 1) })
+        items.add("◧  " + L("جنب الكلام (على الشمال)", "Beside the text (left)") to { n, img -> n.positions[img] = 1; n.sizes[img] = minOf(n.sizes[img] ?: 40, 55) })
+        items.add("◨  " + L("جنب الكلام (على اليمين)", "Beside the text (right)") to { n, img -> n.positions[img] = 2; n.sizes[img] = minOf(n.sizes[img] ?: 40, 55) })
+        items.add("▭  " + L("تحت الكلام بعرض الصفحة", "Below the text, full width") to { n, img -> n.positions[img] = 0; n.sizes[img] = 100 })
         listOf(40 to L("صغيرة", "Small"), 60 to L("متوسطة", "Medium"), 80 to L("كبيرة", "Large"), 100 to L("بعرض الصفحة", "Full width")).forEach { (p, name) ->
-            items.add("↔  " + L("الحجم: ", "Size: ") + name + " ($p%)" to { n, img -> n.sizes[img] = p })
+            items.add("↔  " + L("الحجم: ", "Size: ") + name + " ($p%)" to { n, img ->
+                n.sizes[img] = if ((n.positions[img] ?: 0) != 0) minOf(p, 55) else p
+            })
         }
         AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, w ->
             val all = Notes.notes(this)

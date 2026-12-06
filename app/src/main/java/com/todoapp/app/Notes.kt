@@ -42,13 +42,15 @@ class Note(
     var body: String = "",
     val images: MutableList<String> = mutableListOf(), // file names in files/notes
     val sizes: MutableMap<String, Int> = mutableMapOf(), // picture file -> percent of the page width
+    val positions: MutableMap<String, Int> = mutableMapOf(), // 0 below the text, 1 beside it on the left, 2 on the right
     var updatedAt: Long = System.currentTimeMillis()
 ) {
     fun isEmpty() = title.isBlank() && body.isBlank() && images.isEmpty()
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("folderId", folderId).put("title", title).put("body", body)
         .put("images", JSONArray().apply { images.forEach { put(it) } })
-        .put("sizes", JSONObject().apply { sizes.forEach { (k, v) -> put(k, v) } }).put("updatedAt", updatedAt)
+        .put("sizes", JSONObject().apply { sizes.forEach { (k, v) -> put(k, v) } })
+        .put("positions", JSONObject().apply { positions.forEach { (k, v) -> put(k, v) } }).put("updatedAt", updatedAt)
 
     companion object {
         fun fromJson(o: JSONObject): Note {
@@ -56,6 +58,7 @@ class Note(
             return Note(o.getString("id"), o.optString("folderId"), o.optString("title"), o.optString("body"),
                 MutableList(imgs.length()) { imgs.getString(it) },
                 mutableMapOf<String, Int>().also { m -> o.optJSONObject("sizes")?.let { s -> s.keys().forEach { k -> m[k] = s.getInt(k) } } },
+                mutableMapOf<String, Int>().also { m -> o.optJSONObject("positions")?.let { s -> s.keys().forEach { k -> m[k] = s.getInt(k) } } },
                 o.optLong("updatedAt"))
         }
     }
@@ -136,13 +139,13 @@ object Notes {
             canvas!!.drawText("$pageNo", pageW / 2f, pageH - 18f, foot)
         }
 
-        fun layout(text: String, paint: TextPaint): StaticLayout =
-            StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
+        fun layout(text: String, paint: TextPaint, w: Int = width): StaticLayout =
+            StaticLayout.Builder.obtain(text, 0, text.length, paint, w)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(2f, 1.1f).build()
 
-        fun drawText(text: String, paint: TextPaint, gapAfter: Float) {
+        fun drawText(text: String, paint: TextPaint, gapAfter: Float, w: Int = width, x: Float = margin) {
             if (text.isEmpty()) return
-            val l = layout(text, paint)
+            val l = layout(text, paint, w)
             var line = 0
             while (line < l.lineCount) {
                 val bottom = pageH - margin
@@ -151,8 +154,8 @@ object Notes {
                 if (end == line) { newPage(); continue }
                 val c = canvas!!
                 c.save()
-                c.translate(margin, y - l.getLineTop(line))
-                c.clipRect(0f, l.getLineTop(line).toFloat(), width.toFloat(), l.getLineBottom(end - 1).toFloat())
+                c.translate(x, y - l.getLineTop(line))
+                c.clipRect(0f, l.getLineTop(line).toFloat(), w.toFloat(), l.getLineBottom(end - 1).toFloat())
                 l.draw(c)
                 c.restore()
                 y += l.getLineBottom(end - 1) - l.getLineTop(line)
@@ -181,8 +184,43 @@ object Notes {
             }
             if (n.title.isNotBlank()) drawText(n.title, notePaint, 2f)
             drawText(fmt.format(Date(n.updatedAt)), datePaint, 6f)
-            drawText(n.body, bodyPaint, 8f)
-            for (img in n.images) {
+            // Pictures set "beside the text" go in a column on the left or right and the text runs next to them.
+            fun sideItems(pos: Int) = n.images.filter { (n.positions[it] ?: 0) == pos }.mapNotNull { img ->
+                val bmp = thumb(ctx, img, 900) ?: return@mapNotNull null
+                val w = width * minOf(55, n.sizes[img] ?: 40) / 100f
+                Triple(bmp, w, w * bmp.height / bmp.width)
+            }
+            val left = sideItems(1); val right = sideItems(2)
+            if (left.isEmpty() && right.isEmpty()) {
+                drawText(n.body, bodyPaint, 8f)
+            } else {
+                val gap = 12f
+                fun colH(l: List<Triple<Bitmap, Float, Float>>) = l.sumOf { it.third.toDouble() }.toFloat() + 8f * maxOf(0, l.size - 1)
+                val sideH = minOf(maxOf(colH(left), colH(right)), pageH - 2 * margin - 40f)
+                if (y + sideH > pageH - margin) newPage()
+                val top = y
+                val lw = left.maxOfOrNull { it.second } ?: 0f
+                val rw = right.maxOfOrNull { it.second } ?: 0f
+                val pic = Paint(Paint.FILTER_BITMAP_FLAG)
+                var yy = top
+                left.forEach { (b, w, h) -> if (yy + h <= top + sideH + 1) canvas!!.drawBitmap(b, null, RectF(margin, yy, margin + w, yy + h), pic); yy += h + 8f; b.recycle() }
+                yy = top
+                right.forEach { (b, w, h) -> if (yy + h <= top + sideH + 1) canvas!!.drawBitmap(b, null, RectF(margin + width - w, yy, margin + width, yy + h), pic); yy += h + 8f; b.recycle() }
+                val tw = (width - lw - rw - gap * ((if (lw > 0) 1 else 0) + (if (rw > 0) 1 else 0))).toInt()
+                val tx = margin + lw + (if (lw > 0) gap else 0f)
+                val body = n.body
+                if (body.isNotEmpty()) {
+                    val nl = layout(body, bodyPaint, tw)
+                    var idx = 0
+                    while (idx < nl.lineCount && nl.getLineTop(idx) < sideH) idx++
+                    val cut = if (idx >= nl.lineCount) body.length else nl.getLineStart(idx)
+                    drawText(body.substring(0, cut).trimEnd(), bodyPaint, 0f, tw, tx)
+                    if (y < top + sideH) y = top + sideH
+                    drawText(body.substring(cut).trimStart('\n', ' '), bodyPaint, 8f)
+                } else y = top + sideH
+                y += 8f
+            }
+            for (img in n.images.filter { (n.positions[it] ?: 0) == 0 }) {
                 val bmp = thumb(ctx, img, 1200) ?: continue
                 var w = width.toFloat() * (n.sizes[img] ?: 100) / 100f
                 var h = w * bmp.height / bmp.width

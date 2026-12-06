@@ -1311,16 +1311,11 @@ class MainActivity : Activity() {
 
     // ---------------- Study timer ----------------
 
-    private fun clock(ms: Long): String {
-        val total = (ms / 1000).coerceAtLeast(0)
-        return "%d:%02d:%02d".format(Locale.US, total / 3600, (total % 3600) / 60, total % 60)
-    }
-
     private fun updateTimerLabel() {
         val l = timerLabel ?: return
         val phase = StudyTimer.phase(this)
-        l.text = if (phase == StudyTimer.IDLE) clock(StudyTimer.studyMin(this) * 60_000L)
-                 else clock(StudyTimer.remainingMs(this))
+        l.text = if (phase == StudyTimer.IDLE) TimeFormat.clock(StudyTimer.studyMin(this) * 60_000L)
+                 else TimeFormat.clock(StudyTimer.remainingMs(this))
     }
 
     private fun timerCard(color: Int) {

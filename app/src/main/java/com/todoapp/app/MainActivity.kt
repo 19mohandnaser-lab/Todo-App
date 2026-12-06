@@ -66,6 +66,10 @@ class MainActivity : Activity() {
     private val SETUP = "setup" // making sure notifications arrive with the app closed
     private val TRASH = "trash"
     private val SCHEDULE = "schedule"
+    private val EXAMS = "exams"
+    private val DECKS = "decks"
+    private val DECK = "deck"
+    private val REVIEW = "review"
     private val ARRANGE = "arrange"
     private val NOTES = "notes"
     private val NFOLDER = "nfolder" // arg = folder id
@@ -591,6 +595,10 @@ class MainActivity : Activity() {
             SETUP -> renderSetup()
             TRASH -> renderTrash()
             SCHEDULE -> renderSchedule()
+            EXAMS -> renderExams()
+            DECKS -> renderDecks()
+            DECK -> renderDeck(screen.arg ?: "")
+            REVIEW -> renderReview(screen.arg ?: "")
             MEMOS -> renderMemos()
             ARRANGE -> renderArrange()
             NOTES -> renderNotes()
@@ -906,6 +914,371 @@ class MainActivity : Activity() {
         appointmentDialog(null, presetWeekday = weekday)
     }
 
+    // ---------------- Exams ----------------
+
+    /** On the Study page: the next exam's countdown, and the doors to Exams and Flashcards. */
+    private fun studyExtrasRow() {
+        val next = Exams.load(this).firstOrNull { Exams.daysLeft(it.day) >= 0 }
+        val r = row().apply { setPadding(0, dp(10), 0, 0) }
+        fun door(text: String, sub: String?, target: String) = column().apply {
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = rounded(cardColor())
+            addView(label(text, 15f, bold = true))
+            if (sub != null) addView(label(sub, 12f, accent))
+            setOnClickListener { go(Screen(target)) }
+        }
+        val examSub = next?.let { e -> Exams.daysLeft(e.day).let { d ->
+            e.subject + " · " + if (d == 0) L("النهارده!", "Today!") else L("باقي $d يوم", "$d days left") } }
+        r.addView(door("📝 " + L("الامتحانات", "Exams"), examSub, EXAMS), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8) })
+        r.addView(door("🃏 " + L("فلاش كاردز", "Flashcards"), Flash.cards(this).size.let { if (it == 0) null else L("$it كارت", "$it cards") }, DECKS),
+            LinearLayout.LayoutParams(0, -2, 1f))
+        content.addView(r, matchWrap())
+    }
+
+    private fun countdownText(day: String): String {
+        val d = Exams.daysLeft(day)
+        return when {
+            d < 0 -> L("عدّى", "Passed")
+            d == 0 -> L("النهارده!", "Today!")
+            d == 1 -> L("بكرة", "Tomorrow")
+            else -> L("باقي $d يوم", "$d days left")
+        }
+    }
+
+    private fun renderExams() {
+        header(L("الامتحانات", "Exams"), showBack = true)
+        val list = Exams.load(this)
+        content.addView(label("+  " + L("امتحان جديد", "New exam"), 15f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { examDialog(null) }
+        }, matchWrap(12))
+        if (list.isEmpty()) {
+            content.addView(label(L("مفيش امتحانات. ضيف امتحان وهتشوف العدّاد والخطة.", "No exams yet. Add one to see the countdown and a plan."), 14f, sub).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
+            }, matchWrap())
+        }
+        for (e in list) {
+            val left = Exams.daysLeft(e.day)
+            val color = when { left < 0 -> sub; left <= 3 -> red; left <= 7 -> gold; else -> accent }
+            val card = column().apply {
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = rounded(cardColor())
+                alpha = if (left < 0) 0.55f else 1f
+            }
+            val top = row()
+            top.addView(column().apply {
+                addView(label(e.subject, 17f, bold = true))
+                addView(label(Days.dayLabel(e.day), 12f, sub))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            top.addView(label(countdownText(e.day), 14f, Color.BLACK, bold = true).apply {
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = Ui.shape(color, null, Ui.pill(this@MainActivity))
+            })
+            card.addView(top)
+            val plan = Exams.plan(e)
+            if (left >= 0 && plan.isNotEmpty()) {
+                val todays = plan.firstOrNull { it.first == Days.today() }
+                card.addView(label("📋 " + if (todays != null) L("النهارده: ", "Today: ") + todays.second.joinToString("، ")
+                    else L("الخطة جاهزة (${e.topicList().size} درس)", "Plan ready (${e.topicList().size} lessons)"), 13f, sub).apply { setPadding(0, dp(8), 0, 0) })
+            }
+            val btns = row().apply { setPadding(0, dp(10), 0, 0) }
+            if (e.topicList().isNotEmpty() && left >= 0)
+                btns.addView(Ui.chip(this, "📋 " + L("خطة المراجعة", "Revision plan"), false) { planDialog(e) },
+                    LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            btns.addView(Ui.chip(this, "✎ " + L("تعديل", "Edit"), false) { examDialog(e) })
+            card.addView(btns)
+            content.addView(card, matchWrap(10))
+        }
+    }
+
+    private fun examDialog(existing: Exam?) {
+        var day = existing?.day ?: Days.offset(Days.today(), 14)
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
+        val subject = EditText(this).apply {
+            hint = L("المادة (فيزيا، عربي...)", "Subject (Physics, Arabic...)")
+            setText(existing?.subject ?: "")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(subject)
+        val dateBtn = label("", 15f, accent).apply { setPadding(0, dp(14), 0, dp(8)) }
+        fun showDate() { dateBtn.text = "📅 " + Days.dayLabel(day) + " · " + countdownText(day) }
+        showDate()
+        dateBtn.setOnClickListener {
+            val cal = Days.calendarOf(day)
+            DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, mo, d ->
+                day = "%04d-%02d-%02d".format(Locale.US, y, mo + 1, d); showDate()
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).also { Ui.skinPicker(it) }
+        }
+        box.addView(dateBtn)
+        box.addView(label(L("الدروس اللي هتراجعها (كل درس في سطر)", "Lessons to revise (one per line)"), 13f, sub).apply { setPadding(0, dp(6), 0, dp(4)) })
+        val topics = EditText(this).apply {
+            setText(existing?.topics ?: "")
+            hint = L("الباب الأول\nالباب التاني\n...", "Chapter 1\nChapter 2\n...")
+            minLines = 4
+            gravity = Gravity.TOP or Gravity.START
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(topics)
+        val b = Sheet.Builder(this)
+            .setTitle(if (existing == null) L("امتحان جديد", "New exam") else L("تعديل الامتحان", "Edit exam"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
+        if (existing != null) b.setNeutralButton(L("امسح", "Delete"), null)
+        val dialog = b.create()
+        dialog.setOnShowListener {
+            dialog.getButton(Sheet.BUTTON_NEUTRAL)?.let { del ->
+                del.setTextColor(red)
+                del.setOnClickListener {
+                    val all = Exams.load(this); all.removeAll { it.id == existing?.id }; Exams.save(this, all)
+                    dialog.dismiss(); render()
+                }
+            }
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                val s = subject.text.toString().trim()
+                if (s.isEmpty()) { subject.error = L("اكتب المادة", "Enter the subject"); return@setOnClickListener }
+                val all = Exams.load(this)
+                val e = existing?.let { ex -> all.firstOrNull { it.id == ex.id } } ?: Exam(subject = s, day = day).also { all.add(it) }
+                e.subject = s; e.day = day; e.topics = topics.text.toString()
+                Exams.save(this, all)
+                dialog.dismiss(); render()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun planDialog(e: Exam) {
+        val plan = Exams.plan(e)
+        val text = plan.joinToString("\n\n") { (d, l) -> "📅 " + Days.dayLabel(d) + "\n" + l.joinToString("\n") { "• $it" } }
+        Sheet.Builder(this)
+            .setTitle("📋 " + e.subject)
+            .setMessage(text)
+            .setPositiveButton(L("ضيفها كمهام في المذاكرة", "Add to Study tasks")) { _, _ ->
+                var added = 0
+                for ((d, lessons) in plan) for (lesson in lessons) {
+                    val title = "📖 $lesson (${e.subject})"
+                    if (tasks.none { it.day == d && it.title == title }) {
+                        tasks.add(Task(title = title, day = d, catId = Cats.STUDY)); added++
+                    }
+                }
+                save()
+                Toast.makeText(this, L("اتضافت $added مهمة ✔", "$added tasks added ✔"), Toast.LENGTH_LONG).show()
+                render()
+            }
+            .setNegativeButton(L("قفل", "Close"), null)
+            .show()
+    }
+
+    // ---------------- Flashcards ----------------
+
+    private var reviewQueue = mutableListOf<String>()
+    private var reviewReveal = false
+    private var reviewTotal = 0
+
+    private fun renderDecks() {
+        header(L("فلاش كاردز", "Flashcards"), showBack = true)
+        val decks = Flash.decks(this); val cards = Flash.cards(this)
+        content.addView(label("+  " + L("مجموعة جديدة", "New deck"), 15f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { deckNameDialog(null) }
+        }, matchWrap(12))
+        if (decks.isEmpty()) content.addView(label(L("اعمل مجموعة لكل مادة، وحط فيها أسئلة وإجاباتها.", "Make a deck per subject and add question / answer cards."), 14f, sub).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
+        }, matchWrap())
+        for (d in decks) {
+            val dc = cards.filter { it.deckId == d.id }
+            val known = dc.count { it.known }
+            val r = row().apply {
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = rounded(cardColor())
+                setOnClickListener { go(Screen(DECK, d.id)) }
+            }
+            r.addView(label("🃏  " + d.name, 16f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(label(L("${dc.size} كارت · $known معروف", "${dc.size} cards · $known known"), 12f, sub))
+            content.addView(r, matchWrap(8))
+        }
+    }
+
+    private fun deckNameDialog(existing: FlashDeck?) {
+        val input = EditText(this).apply {
+            hint = L("اسم المادة", "Deck name")
+            setText(existing?.name ?: "")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); addView(input) }
+        val dlg = Sheet.Builder(this)
+            .setTitle(if (existing == null) L("مجموعة جديدة", "New deck") else L("غيّر الاسم", "Rename"))
+            .setView(box)
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                val n = input.text.toString().trim()
+                if (n.isEmpty()) { input.error = L("اكتب الاسم", "Enter a name"); return@setOnClickListener }
+                val all = Flash.decks(this)
+                val d = existing?.let { ex -> all.firstOrNull { it.id == ex.id } } ?: FlashDeck(name = n).also { all.add(it) }
+                d.name = n
+                Flash.saveDecks(this, all)
+                dlg.dismiss(); render()
+            }
+        }
+        dlg.show()
+    }
+
+    private fun renderDeck(id: String) {
+        val deck = Flash.decks(this).firstOrNull { it.id == id } ?: run { back(); return }
+        header("🃏  " + deck.name, showBack = true) {
+            Sheet.Builder(this).setItems(arrayOf("✎ " + L("غيّر الاسم", "Rename"), "🗑 " + L("امسح المجموعة", "Delete deck"))) { _, w ->
+                if (w == 0) deckNameDialog(deck)
+                else Sheet.Builder(this).setTitle(L("تمسح المجموعة وكل كروتها؟", "Delete this deck and its cards?"))
+                    .setPositiveButton(L("امسح", "Delete")) { _, _ ->
+                        Flash.saveDecks(this, Flash.decks(this).filter { it.id != id })
+                        Flash.saveCards(this, Flash.cards(this).filter { it.deckId != id })
+                        back()
+                    }.setNegativeButton(L("لأ", "No"), null).show()
+            }.show()
+        }
+        val cards = Flash.cards(this).filter { it.deckId == id }
+        val unknown = cards.count { !it.known }
+        content.addView(label(L("${cards.size} كارت · ${cards.size - unknown} معروف · $unknown لسه", "${cards.size} cards · ${cards.size - unknown} known · $unknown to learn"), 13f, sub).apply {
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        if (cards.isNotEmpty()) {
+            content.addView(Ui.primaryButton(this, "▶  " + if (unknown > 0) L("ابدأ المراجعة ($unknown)", "Start review ($unknown)") else L("راجع الكل من الأول", "Review everything again")).apply {
+                setOnClickListener { startReview(id) }
+            }, matchWrap(8))
+        }
+        content.addView(label("+  " + L("كارت جديد", "New card"), 15f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { cardDialog(id, null) }
+        }, matchWrap(8))
+        for (c in cards) {
+            val col = column().apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(cardColor())
+                setOnClickListener { cardDialog(id, c) }
+            }
+            col.addView(label((if (c.known) "✓ " else "") + c.q, 15f, if (c.known) green else white, bold = true))
+            col.addView(label(c.a, 13f, sub).apply { maxLines = 2 })
+            content.addView(col, matchWrap(6))
+        }
+    }
+
+    private fun cardDialog(deckId: String, existing: FlashCard?) {
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
+        val q = EditText(this).apply {
+            hint = L("السؤال", "Question"); setText(existing?.q ?: "")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        val a = EditText(this).apply {
+            hint = L("الإجابة", "Answer"); setText(existing?.a ?: "")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(q); box.addView(a, matchWrap(10))
+        val b = Sheet.Builder(this)
+            .setTitle(if (existing == null) L("كارت جديد", "New card") else L("تعديل الكارت", "Edit card"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
+        if (existing != null) b.setNeutralButton(L("امسح", "Delete"), null)
+        val dlg = b.create()
+        dlg.setOnShowListener {
+            dlg.getButton(Sheet.BUTTON_NEUTRAL)?.let { del ->
+                del.setTextColor(red)
+                del.setOnClickListener {
+                    Flash.saveCards(this, Flash.cards(this).filter { it.id != existing?.id })
+                    dlg.dismiss(); render()
+                }
+            }
+            dlg.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                val qt = q.text.toString().trim(); val at = a.text.toString().trim()
+                if (qt.isEmpty()) { q.error = L("اكتب السؤال", "Enter the question"); return@setOnClickListener }
+                val all = Flash.cards(this)
+                val c = existing?.let { ex -> all.firstOrNull { it.id == ex.id } } ?: FlashCard(deckId = deckId, q = qt, a = at).also { all.add(it) }
+                c.q = qt; c.a = at
+                Flash.saveCards(this, all)
+                dlg.dismiss(); render()
+            }
+        }
+        dlg.show()
+    }
+
+    /** Review the cards not yet known (or everything again if all are known). */
+    private fun startReview(deckId: String) {
+        var cards = Flash.cards(this)
+        var mine = cards.filter { it.deckId == deckId }
+        if (mine.none { !it.known }) { mine.forEach { it.known = false }; Flash.saveCards(this, cards) }
+        cards = Flash.cards(this); mine = cards.filter { it.deckId == deckId && !it.known }
+        reviewQueue = mine.shuffled().map { it.id }.toMutableList()
+        reviewTotal = reviewQueue.size
+        reviewReveal = false
+        go(Screen(REVIEW, deckId))
+    }
+
+    private fun renderReview(deckId: String) {
+        val deck = Flash.decks(this).firstOrNull { it.id == deckId }
+        header("🃏  " + (deck?.name ?: ""), showBack = true)
+        val cards = Flash.cards(this)
+        val cur = reviewQueue.firstOrNull()?.let { id -> cards.firstOrNull { it.id == id } }
+        if (cur == null) {
+            content.addView(label("🎉", 56f).apply { gravity = Gravity.CENTER; setPadding(0, dp(40), 0, dp(8)) }, matchWrap())
+            content.addView(label(L("خلصت المراجعة!", "Review done!"), 20f, accent, bold = true).apply { gravity = Gravity.CENTER }, matchWrap())
+            content.addView(label(L("عرفت $reviewTotal كارت", "You knew $reviewTotal cards"), 14f, sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(20)) }, matchWrap())
+            content.addView(Ui.primaryButton(this, L("رجوع للمجموعة", "Back to the deck")).apply { setOnClickListener { back() } }, matchWrap())
+            return
+        }
+        val done = reviewTotal - reviewQueue.size
+        content.addView(label(L("${done + 1} من $reviewTotal", "${done + 1} of $reviewTotal"), 13f, sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }, matchWrap())
+        content.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; progress = if (reviewTotal == 0) 0 else done * 100 / reviewTotal
+        }, matchWrap(10))
+        val card = column().apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(22), dp(40), dp(22), dp(40))
+            background = rounded(cardColor(), Color.argb(70, 163, 230, 53), radius = 24)
+            minimumHeight = dp(260)
+        }
+        card.addView(label(cur.q, 22f, bold = true).apply { gravity = Gravity.CENTER })
+        if (reviewReveal) {
+            card.addView(View(this).apply { setBackgroundColor(Color.argb(60, 255, 255, 255)) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(22); bottomMargin = dp(22) })
+            card.addView(label(cur.a.ifBlank { "—" }, 19f, accent).apply { gravity = Gravity.CENTER })
+        }
+        content.addView(card, matchWrap(14))
+        if (!reviewReveal) {
+            content.addView(Ui.primaryButton(this, L("اعرض الإجابة", "Show answer")).apply {
+                setOnClickListener { reviewReveal = true; render() }
+            }, matchWrap())
+        } else {
+            val r = row().apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
+            r.addView(Ui.secondaryButton(this, "✗ " + L("لسه", "Not yet")).apply {
+                setOnClickListener {
+                    reviewQueue.removeAt(0); reviewQueue.add(cur.id); reviewReveal = false; render()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            r.addView(Ui.primaryButton(this, "✔ " + L("عرفتها", "Got it")).apply {
+                setOnClickListener {
+                    val all = Flash.cards(this@MainActivity)
+                    all.firstOrNull { it.id == cur.id }?.known = true
+                    Flash.saveCards(this@MainActivity, all)
+                    reviewQueue.removeAt(0); reviewReveal = false; render()
+                }
+            }, LinearLayout.LayoutParams(0, -2, 1.3f).apply { marginStart = dp(10) })
+            content.addView(r, matchWrap())
+        }
+    }
+
     private fun weekdayName(d: Int) = when (d) {
         Calendar.SATURDAY -> L("سبت", "Sat"); Calendar.SUNDAY -> L("حد", "Sun"); Calendar.MONDAY -> L("اتنين", "Mon")
         Calendar.TUESDAY -> L("تلات", "Tue"); Calendar.WEDNESDAY -> L("أربع", "Wed"); Calendar.THURSDAY -> L("خميس", "Thu")
@@ -1164,6 +1537,7 @@ class MainActivity : Activity() {
         }
 
         if (c.id == Cats.STUDY) timerCard(color)
+        if (c.id == Cats.STUDY) studyExtrasRow()
 
         content.addView(label("+  " + L("مهمة جديدة", "New task"), 15f, color).apply {
             gravity = Gravity.CENTER

@@ -18,6 +18,7 @@ import kotlin.math.tan
  * method (Fajr 19.5°, Isha 17.5°, Asr by the standard shadow). Works with no internet.
  */
 object PrayerTimes {
+    private const val D2R = Math.PI / 180
 
     class City(val id: String, val ar: String, val en: String, val lat: Double, val lng: Double)
 

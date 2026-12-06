@@ -46,6 +46,7 @@ class MainActivity : Activity() {
     private data class Screen(val kind: String, val arg: String? = null)
 
     private val HOME = "home"
+    private val SEARCH = "search"
     private val CAT = "cat"
     private val TODAY = "today"
     private val TASK = "task"
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
     private var appts: MutableList<Appointment> = mutableListOf()
     private var today: String = Days.today()
     private var viewDay: String = today
+    private var taskSearchQuery: String = ""
 
     private lateinit var rootFrame: FrameLayout
     private lateinit var bgImage: ImageView
@@ -568,6 +570,7 @@ class MainActivity : Activity() {
         timerLabel = null
         when (screen.kind) {
             HOME -> renderHome()
+            SEARCH -> renderSearch()
             CAT -> renderCategory(screen.arg ?: Cats.STUDY)
             TODAY -> renderToday()
             TASK -> renderTask(screen.arg ?: "")
@@ -592,6 +595,11 @@ class MainActivity : Activity() {
     private fun renderHome() {
         val top = row()
         top.addView(label("\u200EWith Me - تذكّر", 20f, bold = true).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("⌕", 27f, accent).apply {
+            contentDescription = L("بحث عن مهمة", "Search tasks")
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { go(Screen(SEARCH)) }
+        })
         top.addView(label("📅 " + Days.dayLabel(viewDay) + " ▾", 14f, accent).apply {
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rounded(cardColor(), radius = 18)
@@ -671,6 +679,77 @@ class MainActivity : Activity() {
             pending = null
         }
         flushHalf()
+    }
+
+    private fun renderSearch() {
+        header(L("البحث عن مهمة", "Search tasks"), showBack = true)
+        val field = EditText(this).apply {
+            setSingleLine(true)
+            hint = L("اكتب اسم المهمة أو جزء من الملاحظات", "Task title or note")
+            setText(taskSearchQuery)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(cardColor(), Color.argb(70, 163, 230, 53))
+        }
+        content.addView(field, matchWrap(12))
+        val results = column()
+        content.addView(results, matchWrap(8))
+
+        fun showResults(query: String) {
+            results.removeAllViews()
+            val q = query.trim()
+            if (q.isEmpty()) {
+                results.addView(label(L("اكتب كلمة للبحث في مهامك وملاحظاتها", "Type to search your tasks and notes"), 13f, sub))
+                return
+            }
+            val matches = tasks.asSequence()
+                .filter { it.fixedKey == null }
+                .filter { task ->
+                    task.title.contains(q, ignoreCase = true) ||
+                        task.note.contains(q, ignoreCase = true)
+                }
+                .sortedWith(taskOrder())
+                .toList()
+            if (matches.isEmpty()) {
+                results.addView(label(L("مفيش مهام مطابقة للبحث", "No matching tasks found"), 14f, sub))
+                return
+            }
+            results.addView(label(L("${matches.size} نتيجة", "${matches.size} results"), 12f, sub).apply {
+                setPadding(dp(4), dp(4), dp(4), dp(8))
+            })
+            matches.forEach { task ->
+                val category = cat(task.catId)?.displayName().orEmpty()
+                val details = listOfNotNull(
+                    category.takeIf { it.isNotBlank() },
+                    Days.dayLabel(task.day),
+                    if (task.done) L("تمت", "Done") else null
+                ).joinToString(" · ")
+                val card = column().apply {
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = rounded(cardColor(), radius = 14)
+                    setOnClickListener { go(Screen(TASK, task.id)) }
+                }
+                card.addView(label(task.displayTitle(), 15f, white, bold = true))
+                if (details.isNotBlank()) card.addView(label(details, 11f, sub).apply {
+                    setPadding(0, dp(4), 0, 0)
+                })
+                if (task.note.isNotBlank()) card.addView(label(task.note, 12f, sub).apply {
+                    maxLines = 2
+                    setPadding(0, dp(6), 0, 0)
+                })
+                results.addView(card, matchWrap(7))
+            }
+        }
+
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                taskSearchQuery = s?.toString().orEmpty()
+                showResults(taskSearchQuery)
+            }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        showResults(taskSearchQuery)
     }
 
     private fun taskOrder() = TaskOrdering.comparator { store.effectiveDeadline(it, cats) }

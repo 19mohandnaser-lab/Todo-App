@@ -898,10 +898,6 @@ class MainActivity : Activity() {
         }
         box.addView(dateBtn)
 
-        fun showType() {
-            dateBtn.visibility = if (weekly) View.GONE else View.VISIBLE
-            daysRow.visibility = if (weekly) View.VISIBLE else View.GONE
-        }
         val daysRow = row()
         val order = listOf(Calendar.SATURDAY, Calendar.SUNDAY, Calendar.MONDAY, Calendar.TUESDAY,
             Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY)
@@ -925,6 +921,10 @@ class MainActivity : Activity() {
         }
         paintDays()
         box.addView(daysRow, matchWrap(4))
+        fun showType() {
+            dateBtn.visibility = if (weekly) View.GONE else View.VISIBLE
+            daysRow.visibility = if (weekly) View.VISIBLE else View.GONE
+        }
 
         onTypeChange = { showType() }
         showType()

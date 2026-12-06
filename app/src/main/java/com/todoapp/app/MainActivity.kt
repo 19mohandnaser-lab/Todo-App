@@ -195,7 +195,7 @@ class MainActivity : Activity() {
         for (i in intents) {
             try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (e: Exception) { }
         }
-        Toast.makeText(this, L("افتح إعدادات الموبايل ← التطبيقات ← طالب ثانوي", "Open phone settings › Apps › this app"), Toast.LENGTH_LONG).show()
+        Toast.makeText(this, L("افتح إعدادات الموبايل ← التطبيقات ← With Me", "Open phone settings › Apps › this app"), Toast.LENGTH_LONG).show()
     }
 
     private fun appDetails() = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
@@ -581,7 +581,7 @@ class MainActivity : Activity() {
 
     private fun renderHome() {
         val top = row()
-        top.addView(label(L("طالب ثانوي", "High school student"), 24f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(label("\u200EWith Me - تذكّر", 20f, bold = true).apply { maxLines = 1 }, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(label("📅 " + Days.dayLabel(viewDay) + " ▾", 14f, accent).apply {
             setPadding(dp(10), dp(6), dp(10), dp(6))
             background = rounded(cardColor(), radius = 18)
@@ -1738,7 +1738,7 @@ class MainActivity : Activity() {
             val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
-                putExtra(Intent.EXTRA_TITLE, "talb-sanawy-backup-$today.json")
+                putExtra(Intent.EXTRA_TITLE, "with-me-backup-$today.json")
             }
             try {
                 @Suppress("DEPRECATION")

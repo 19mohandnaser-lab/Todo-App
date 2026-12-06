@@ -2159,9 +2159,7 @@ class MainActivity : Activity() {
 
     private fun pickTime(title: String, initial: Int?, onPicked: (Int) -> Unit) {
         val start = initial ?: (Days.nowMinute() + 60).coerceAtMost(23 * 60 + 59)
-        val dialog = TimePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, h, m -> onPicked(h * 60 + m) }, start / 60, start % 60, false)
-        dialog.setTitle(title)
-        Ui.skinPicker(dialog)
+        AlarmTimeSheet(this, title, start, onPicked).show()
     }
 
     private fun askDayDeadline() {

@@ -239,6 +239,10 @@ class TaskStore(context: Context) {
         get() = prefs.getString("lastDay", null)
         set(v) { prefs.edit().putString("lastDay", v).apply() }
 
+    /** Free notes written for one day (what happened, what to remember). */
+    fun dayNote(day: String): String = prefs.getString("daynote_$day", "") ?: ""
+    fun setDayNote(day: String, text: String) { prefs.edit().putString("daynote_$day", text).apply() }
+
     fun wasAsked(key: String) = prefs.getBoolean("asked_$key", false)
     fun markAsked(key: String) { prefs.edit().putBoolean("asked_$key", true).apply() }
 

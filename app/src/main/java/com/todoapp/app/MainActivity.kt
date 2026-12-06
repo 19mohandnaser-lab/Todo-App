@@ -104,7 +104,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val ticker = object : Runnable {
         override fun run() {
-            if (screen.kind != TASK && screen.kind != EDIT && screen.kind != MEMO && screen.kind != NOTE) {
+            if (screen.kind !in listOf(TASK, EDIT, MEMO, NOTE, TODAY)) {
                 checkNewDay()
                 render()
                 maybeAskEndOfDay()
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         handler.removeCallbacks(secondTicker)
         handler.post(ticker)
         handler.post(secondTicker)
-        if (screen.kind in listOf(TASK, EDIT, SETUP, NOTE, MEMO, NFOLDER, NOTES)) render()
+        if (screen.kind in listOf(TASK, EDIT, SETUP, NOTE, MEMO, NFOLDER, NOTES, TODAY)) render()
         maybeOfferSetup()
     }
 
@@ -329,8 +329,9 @@ class MainActivity : Activity() {
     // ---------------- New day / end of day ----------------
 
     private fun checkNewDay() {
+        val before = today
         today = Days.today()
-        if (viewDay < today) viewDay = today
+        if (before != today && viewDay == before) viewDay = today // the day changed while open
         if (store.lastOpenedDay == today) return
         store.lastOpenedDay = today
         tasks = Daily.ensure(this)
@@ -606,24 +607,7 @@ class MainActivity : Activity() {
 
         appointmentStrip()
 
-        if (viewDay == today) {
-            val upcoming = tasks.filter { it.day > today && it.fixedKey == null }.map { it.day }.distinct().sorted().take(6)
-            if (upcoming.isNotEmpty()) {
-                val chips = row().apply { layoutDirection = direction() }
-                chips.addView(label(L("مهام جاية: ", "Planned: "), 12f, sub))
-                upcoming.forEach { d ->
-                    chips.addView(label(Days.shortDate(d), 12f, accent).apply {
-                        setPadding(dp(10), dp(5), dp(10), dp(5))
-                        background = rounded(cardColor(), radius = 20)
-                        setOnClickListener { viewDay = d; render() }
-                    }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
-                }
-                content.addView(HorizontalScrollView(this).apply {
-                    isHorizontalScrollBarEnabled = false
-                    addView(chips)
-                }, matchWrap(10))
-            }
-        }
+        dateStrip()
 
         // Today card
         val dayTasks = tasks.filter { it.day == viewDay }
@@ -640,6 +624,10 @@ class MainActivity : Activity() {
         todayCard.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = maxOf(dayTasks.size, 1); progress = doneCount
         }, matchWrap(6))
+        val dn = store.dayNote(viewDay)
+        todayCard.addView(label(
+            if (dn.isBlank()) "📝 " + L("ملاحظات اليوم", "Notes for the day") else "📝 " + dn.lineSequence().first(),
+            12f, if (dn.isBlank()) starOff else sub).apply { maxLines = 1; setPadding(0, dp(8), 0, 0) })
         content.addView(todayCard, matchWrap(12))
 
         // Cards in the order you arranged them; wide ones take a full row, the others sit two side by side.
@@ -763,6 +751,46 @@ class MainActivity : Activity() {
         }
         flush()
         content.addView(preview, matchWrap())
+    }
+
+    // ---------------- Date strip ----------------
+
+    /** Days around today: go back to see what you had, or ahead to plan. */
+    private fun dateStrip() {
+        val strip = row().apply { layoutDirection = direction() }
+        val days = (-21..21).map { Days.offset(today, it) }
+        val withTasks = tasks.filter { it.fixedKey == null }.map { it.day }.toSet()
+        var selectedView: View? = null
+        val locale = if (Lang.isArabic) Locale("ar", "EG") else Locale.ENGLISH
+        for (d in days) {
+            val cal = Days.calendarOf(d)
+            val sel = d == viewDay
+            val isToday = d == today
+            val past = d < today
+            val chip = column().apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = rounded(
+                    if (sel) accent else cardColor(),
+                    if (isToday && !sel) accent else null, radius = 16
+                )
+                alpha = if (past && !sel) 0.7f else 1f
+                setOnClickListener { commitDayNote(); viewDay = d; render() }
+            }
+            chip.addView(label(java.text.SimpleDateFormat("EEE", locale).format(cal.time), 11f, if (sel) Color.BLACK else sub).apply { gravity = Gravity.CENTER })
+            chip.addView(label(cal.get(Calendar.DAY_OF_MONTH).toString(), 17f, if (sel) Color.BLACK else white, bold = true).apply { gravity = Gravity.CENTER })
+            chip.addView(label(if (d in withTasks || store.dayNote(d).isNotBlank()) "•" else " ", 12f, if (sel) Color.BLACK else gold).apply { gravity = Gravity.CENTER })
+            strip.addView(chip, LinearLayout.LayoutParams(dp(52), -2).apply { marginEnd = dp(6) })
+            if (sel) selectedView = chip
+        }
+        val hs = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(strip)
+        }
+        content.addView(hs, matchWrap(10))
+        hs.post {
+            selectedView?.let { v -> hs.scrollTo((v.left + v.width / 2 - hs.width / 2).coerceAtLeast(0), 0) }
+        }
     }
 
     // ---------------- Appointments strip ----------------
@@ -1056,9 +1084,58 @@ class MainActivity : Activity() {
         list.forEach { content.addView(taskRow(it), matchWrap(8)) }
     }
 
+    private var dayNoteField: EditText? = null
+    private var dayNoteDay: String? = null
+
+    private fun commitDayNote() {
+        val f = dayNoteField ?: return
+        val d = dayNoteDay ?: return
+        dayNoteField = null; dayNoteDay = null
+        val text = f.text.toString()
+        if (text != store.dayNote(d)) store.setDayNote(d, text)
+    }
+
     private fun renderToday() {
         header(Days.dayLabel(viewDay), showBack = true)
         val dayTasks = tasks.filter { it.day == viewDay }
+        if (viewDay < today && dayTasks.isNotEmpty()) {
+            val done = dayTasks.count { it.done }
+            content.addView(label(L("خلصت $done من ${dayTasks.size} مهمة في اليوم ده", "You finished $done of ${dayTasks.size} tasks that day"), 14f,
+                if (done == dayTasks.size) green else gold).apply { setPadding(0, dp(6), 0, 0) })
+        }
+
+        sectionTitle("📝 " + L("ملاحظات اليوم", "Notes for the day"))
+        val note = EditText(this).apply {
+            setText(store.dayNote(viewDay))
+            hint = L("حصل إيه النهارده؟ عايز تفتكر إيه؟", "What happened? Anything to remember?")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(white); setHintTextColor(sub)
+            minLines = 3
+            gravity = Gravity.TOP or Gravity.START
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(cardColor())
+        }
+        ListContinuer.attach(note)
+        dayNoteField = note; dayNoteDay = viewDay
+        content.addView(note, matchWrap())
+
+        // Notes written inside that day's tasks
+        val taskNotes = dayTasks.filter { it.note.isNotBlank() }
+        if (taskNotes.isNotEmpty()) {
+            sectionTitle(L("ملاحظات المهام", "Task notes"))
+            taskNotes.forEach { t ->
+                val c = column().apply {
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = rounded(cardColor())
+                    setOnClickListener { go(Screen(TASK, t.id)) }
+                }
+                c.addView(label(t.displayTitle(), 14f, bold = true))
+                c.addView(label(t.note, 13f, sub).apply { maxLines = 4 })
+                content.addView(c, matchWrap(6))
+            }
+        }
+        sectionTitle(L("المهام", "Tasks"))
         if (dayTasks.isEmpty()) {
             content.addView(label(L("مفيش مهام", "No tasks"), 14f, sub).apply {
                 gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
@@ -1309,6 +1386,7 @@ class MainActivity : Activity() {
 
     private fun commitTaskEdits() {
         commitNoteEdits()
+        commitDayNote()
         val t = editingTask ?: return
         var changed = false
         editTitle?.text?.toString()?.trim()?.let { if (it.isNotEmpty() && it != t.title) { t.title = it; changed = true } }
@@ -1978,7 +2056,6 @@ class MainActivity : Activity() {
             if (viewDay > Days.offset(today, 1) && Prayer.ensureDay(this, viewDay, tasks)) save()
             render()
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH))
-        dialog.datePicker.minDate = Days.calendarOf(today).timeInMillis
         dialog.show()
     }
 

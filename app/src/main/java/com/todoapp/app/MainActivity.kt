@@ -1848,7 +1848,7 @@ class MainActivity : Activity() {
 
         adhanSection()
         sectionTitle(L("الصلاة", "Prayer"))
-        optionRow("📍 " + L("مواعيد الصلاة", "Prayer times"), PrayerTimes.placeName()) { locationInfo() }
+        optionRow("📍 " + L("المدينة", "City"), PrayerTimes.placeName()) { cityPicker() }
         optionRow(L("رسمة الصلاة", "Prayer drawing"), poseName(AppSettings.prayerPose(this))) { posePicker() }
         optionRow(L("أذكار الصباح والمسا", "Morning and evening azkar"), onOff(AppSettings.azkar(this))) {
             AppSettings.setAzkar(this, !AppSettings.azkar(this)); tasks = Daily.ensure(this); render()
@@ -1931,18 +1931,26 @@ class MainActivity : Activity() {
         content.addView(card, matchWrap(6))
     }
 
-    private fun locationInfo() {
+    /** Choose "by my location" or a city by hand. */
+    private fun cityPicker() {
+        val auto = PrayerTimes.auto(this)
+        val names = mutableListOf("📍 " + (if (auto) "✔  " else "") + L("حسب موقعي (تلقائي)", "By my location (automatic)"))
+        PrayerTimes.cities.forEach { c ->
+            names.add((if (!auto && PrayerTimes.cityId(this) == c.id) "✔  " else "") + L(c.ar, c.en))
+        }
         Sheet.Builder(this)
             .setTitle(L("مواعيد الصلاة", "Prayer times"))
-            .setMessage(PrayerTimes.placeName() + "\n\n" + L(
-                "المواعيد بتتحسب حسب مكانك. لو مفعّلتش إذن الموقع بتستخدم البساتين، القاهرة.",
-                "Times follow your location. Without location permission, Al-Basatin, Cairo is used."))
-            .setPositiveButton(L("حدّث موقعي", "Update my location")) { _, _ -> updateLocation(true) }
-            .setNeutralButton(L("ارجع للبساتين، القاهرة", "Back to Al-Basatin, Cairo")) { _, _ ->
-                PrayerTimes.clearLocation(this); tasks = Daily.ensure(this); render()
-            }
-            .setNegativeButton(L("إلغاء", "Cancel"), null)
-            .show()
+            .setItems(names.toTypedArray()) { _, w ->
+                if (w == 0) {
+                    PrayerTimes.setCity(this, "auto")
+                    tasks = Daily.ensure(this)
+                    updateLocation(true)
+                } else {
+                    PrayerTimes.setCity(this, PrayerTimes.cities[w - 1].id)
+                    tasks = Daily.ensure(this)
+                }
+                render()
+            }.show()
     }
 
     /** Applies a location: recalculates prayer times if it moved. */

@@ -25,38 +25,88 @@ object PrayerTimes {
     private var custom = false
     private var zone: TimeZone = TimeZone.getDefault()
 
-    /** Loads the saved location (called before any calculation). */
+    class City(val id: String, val ar: String, val en: String, val lat: Double, val lng: Double)
+
+    val cities = listOf(
+        City("basatin", "البساتين، القاهرة", "Al-Basatin, Cairo", 29.98, 31.28),
+        City("cairo", "القاهرة", "Cairo", 30.04, 31.24),
+        City("giza", "الجيزة", "Giza", 30.01, 31.21),
+        City("alex", "الإسكندرية", "Alexandria", 31.20, 29.92),
+        City("banha", "بنها", "Banha", 30.47, 31.18),
+        City("tanta", "طنطا", "Tanta", 30.79, 31.00),
+        City("mansoura", "المنصورة", "Mansoura", 31.04, 31.38),
+        City("zagazig", "الزقازيق", "Zagazig", 30.59, 31.50),
+        City("shebin", "شبين الكوم", "Shebin El-Kom", 30.55, 31.01),
+        City("damanhur", "دمنهور", "Damanhur", 31.03, 30.47),
+        City("kafr", "كفر الشيخ", "Kafr El-Sheikh", 31.11, 30.94),
+        City("damietta", "دمياط", "Damietta", 31.42, 31.81),
+        City("portsaid", "بورسعيد", "Port Said", 31.27, 32.30),
+        City("ismailia", "الإسماعيلية", "Ismailia", 30.60, 32.27),
+        City("suez", "السويس", "Suez", 29.97, 32.55),
+        City("fayoum", "الفيوم", "Fayoum", 29.31, 30.84),
+        City("benisuef", "بني سويف", "Beni Suef", 29.07, 31.10),
+        City("minya", "المنيا", "Minya", 28.11, 30.75),
+        City("asyut", "أسيوط", "Asyut", 27.18, 31.19),
+        City("sohag", "سوهاج", "Sohag", 26.56, 31.69),
+        City("qena", "قنا", "Qena", 26.16, 32.72),
+        City("luxor", "الأقصر", "Luxor", 25.69, 32.64),
+        City("aswan", "أسوان", "Aswan", 24.09, 32.90),
+        City("hurghada", "الغردقة", "Hurghada", 27.26, 33.81),
+        City("sharm", "شرم الشيخ", "Sharm El-Sheikh", 27.91, 34.33),
+        City("matrouh", "مرسى مطروح", "Marsa Matrouh", 31.35, 27.24),
+        City("mecca", "مكة المكرمة", "Makkah", 21.42, 39.83),
+        City("medina", "المدينة المنورة", "Madinah", 24.47, 39.61),
+        City("riyadh", "الرياض", "Riyadh", 24.71, 46.68)
+    )
+    private const val DEFAULT_LAT = 29.98 // Al-Basatin, Cairo, until the location or a city is chosen
+    private const val DEFAULT_LNG = 31.28
+    private var LAT = DEFAULT_LAT
+    private var LNG = DEFAULT_LNG
+    private var label: String? = null // null = Al-Basatin by default; else a place name
+    private var zone: TimeZone = TimeZone.getDefault()
+
+    private fun prefs(ctx: android.content.Context) = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+
+    /** "auto" = follow the phone's location; otherwise the id of a chosen city. */
+    fun cityId(ctx: android.content.Context): String = prefs(ctx).getString("cityId", "auto") ?: "auto"
+    fun setCity(ctx: android.content.Context, id: String) { prefs(ctx).edit().putString("cityId", id).apply(); load(ctx) }
+    fun auto(ctx: android.content.Context) = cityId(ctx) == "auto" || cities.none { it.id == cityId(ctx) }
+
+    /** Loads the chosen city, or the saved phone location (called before any calculation). */
     fun load(ctx: android.content.Context) {
-        val s = ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
-        custom = s.contains("locLat")
-        LAT = if (custom) s.getFloat("locLat", DEFAULT_LAT.toFloat()).toDouble() else DEFAULT_LAT
-        LNG = if (custom) s.getFloat("locLng", DEFAULT_LNG.toFloat()).toDouble() else DEFAULT_LNG
+        val s = prefs(ctx)
+        val city = if (auto(ctx)) null else cities.first { it.id == cityId(ctx) }
         zone = TimeZone.getDefault()
+        when {
+            city != null -> { LAT = city.lat; LNG = city.lng; label = Lang.t(city.ar, city.en) }
+            s.contains("locLat") -> {
+                LAT = s.getFloat("locLat", DEFAULT_LAT.toFloat()).toDouble()
+                LNG = s.getFloat("locLng", DEFAULT_LNG.toFloat()).toDouble()
+                label = Lang.t("حسب موقعك (%.2f, %.2f)".format(LAT, LNG), "By your location (%.2f, %.2f)".format(LAT, LNG))
+            }
+            else -> { LAT = DEFAULT_LAT; LNG = DEFAULT_LNG; label = null }
+        }
     }
 
-    /** Saves a new location. Returns true if it moved noticeably. */
+    /** Saves a new phone location. Returns true if the times changed. */
     fun setLocation(ctx: android.content.Context, lat: Double, lng: Double): Boolean {
+        if (!auto(ctx)) return false // a chosen city wins
         load(ctx)
-        if (custom && abs(lat - LAT) < 0.05 && abs(lng - LNG) < 0.05) return false
-        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit()
-            .putFloat("locLat", lat.toFloat()).putFloat("locLng", lng.toFloat()).apply()
+        if (hasLocation(ctx) && abs(lat - LAT) < 0.05 && abs(lng - LNG) < 0.05) return false
+        prefs(ctx).edit().putFloat("locLat", lat.toFloat()).putFloat("locLng", lng.toFloat()).apply()
         load(ctx)
         return true
     }
 
-    fun hasLocation(ctx: android.content.Context): Boolean =
-        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).contains("locLat")
+    fun hasLocation(ctx: android.content.Context): Boolean = prefs(ctx).contains("locLat")
 
     /** Forget the saved location: Al-Basatin, Cairo again. */
     fun clearLocation(ctx: android.content.Context) {
-        ctx.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).edit().remove("locLat").remove("locLng").apply()
+        prefs(ctx).edit().remove("locLat").remove("locLng").putString("cityId", "auto").apply()
         load(ctx)
     }
 
-    fun placeName(): String =
-        if (custom) Lang.t("حسب موقعك (%.2f, %.2f)".format(LAT, LNG), "By your location (%.2f, %.2f)".format(LAT, LNG))
-        else Lang.t("البساتين، القاهرة", "Al-Basatin, Cairo")
-    private const val D2R = Math.PI / 180
+    fun placeName(): String = label ?: Lang.t("البساتين، القاهرة", "Al-Basatin, Cairo")
 
     /** Minutes of the day: fajr, sunrise, dhuhr, asr, maghrib, isha. */
     fun forDay(day: String): IntArray {

@@ -1923,8 +1923,8 @@ class MainActivity : Activity() {
                 AppSettings.setAdhanAsset(this, snd.file); render()
             }, LinearLayout.LayoutParams(0, -2, 1f))
             val playing = adhanPreviewFile == snd.file
-            r.addView(Ui.secondaryButton(this, if (playing) L("إيقاف", "Stop") else "▶ " + L("اسمع الصوت", "Listen")) {
-                toggleAdhanPreview(snd.file)
+            r.addView(Ui.secondaryButton(this, if (playing) L("إيقاف", "Stop") else "▶ " + L("اسمع الصوت", "Listen")).apply {
+                setOnClickListener { toggleAdhanPreview(snd.file) }
             }, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
             card.addView(r)
         }

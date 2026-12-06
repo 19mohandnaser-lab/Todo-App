@@ -1910,6 +1910,25 @@ class MainActivity : Activity() {
             AppSettings.setAdhanMode(this, it)
         }
         modeChips(L("الفجر", "Fajr"), AppSettings.fajrMode(this)) { AppSettings.setFajrMode(this, it) }
+        fun minutesCard(title: String, values: List<Int>, cur: Int, offLabel: String, unit: (Int) -> String, onPick: (Int) -> Unit) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(cardColor())
+            }
+            c.addView(label(title, 15f))
+            val chipsRow = row().apply { setPadding(0, dp(8), 0, 0) }
+            values.forEach { v ->
+                chipsRow.addView(Ui.chip(this, if (v == 0) offLabel else unit(v), v == cur) { onPick(v); tasks = Daily.ensure(this); render() },
+                    LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            }
+            c.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chipsRow) })
+            content.addView(c, matchWrap(6))
+        }
+        minutesCard(L("تنبيه قبل الأذان", "Heads-up before the adhan"), listOf(0, 5, 10, 15, 30), AppSettings.preMin(this),
+            L("مقفول", "Off"), { L("قبل $it د", "$it min before") }) { AppSettings.setPreMin(this, it) }
+        minutesCard(L("تتبع الصلاة (يسألك صلّيت؟)", "Prayer tracking (asks if you prayed)"), listOf(0, 15, 30, 60), AppSettings.trackMin(this),
+            L("مقفول", "Off"), { L("بعد $it د", "$it min after") }) { AppSettings.setTrackMin(this, it) }
         val lenCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))

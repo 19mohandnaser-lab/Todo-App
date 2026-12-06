@@ -39,6 +39,12 @@ object AppSettings {
     /** 0 = the whole adhan, 1 = only the first 10 seconds (the takbeer). */
     fun adhanLen(ctx: Context): Int = prefs(ctx).getInt("adhanLen", 0)
     fun setAdhanLen(ctx: Context, v: Int) = prefs(ctx).edit().putInt("adhanLen", v).apply()
+    /** Minutes before each prayer for a heads-up (0 = off). */
+    fun preMin(ctx: Context): Int = prefs(ctx).getInt("preMin", 0)
+    fun setPreMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("preMin", v).apply()
+    /** Minutes after each prayer to ask "did you pray?" (0 = off). */
+    fun trackMin(ctx: Context): Int = prefs(ctx).getInt("trackMin", 0)
+    fun setTrackMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("trackMin", v).apply()
     fun adhanAsset(ctx: Context): String = prefs(ctx).getString("adhanAsset", Adhan.DEFAULT) ?: Adhan.DEFAULT
     fun setAdhanAsset(ctx: Context, v: String) = prefs(ctx).edit().putString("adhanAsset", v).apply()
 

@@ -22,6 +22,9 @@ object Reminders {
     const val ACTION_TIMER = "com.todoapp.app.TIMER"
     const val TIMER_ID = "study_timer"
     const val ACTION_APPT = "com.todoapp.app.APPT"
+    const val ACTION_PRE = "com.todoapp.app.PRAYER_PRE"
+    const val ACTION_TRACK = "com.todoapp.app.PRAYER_TRACK"
+    const val ACTION_PRAYED = "com.todoapp.app.PRAYER_DONE"
     const val EXTRA_ID = "id"
     const val EXTRA_TITLE = "title"
     const val SNOOZE_MINUTES = 10
@@ -165,12 +168,23 @@ object Reminders {
         val pi = broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode())
         val isPrayer = t.fixedKey in Prayer.prayers
         if (t.alarm || isPrayer) setAlarmClock(ctx, at, pi) else setAlarm(ctx, at, pi)
+        if (isPrayer) {
+            // Heads-up before the adhan, and "did you pray?" after it.
+            val pre = AppSettings.preMin(ctx)
+            if (pre > 0 && Adhan.modeFor(ctx, t.fixedKey!!) != Adhan.MODE_OFF && at - pre * 60_000L > System.currentTimeMillis())
+                setAlarm(ctx, at - pre * 60_000L, broadcast(ctx, ACTION_PRE, t.id, t.title, t.id.hashCode() + 4))
+            val track = AppSettings.trackMin(ctx)
+            if (track > 0 && at + track * 60_000L > System.currentTimeMillis())
+                setAlarm(ctx, at + track * 60_000L, broadcast(ctx, ACTION_TRACK, t.id, t.title, t.id.hashCode() + 5))
+        }
     }
 
     fun cancel(ctx: Context, t: Task) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         am.cancel(broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode()))
         am.cancel(broadcast(ctx, ACTION_REMIND, t.id, t.title, t.id.hashCode() + 1))
+        am.cancel(broadcast(ctx, ACTION_PRE, t.id, t.title, t.id.hashCode() + 4))
+        am.cancel(broadcast(ctx, ACTION_TRACK, t.id, t.title, t.id.hashCode() + 5))
         dismiss(ctx, t.id)
     }
 
@@ -296,6 +310,27 @@ object Reminders {
         post(ctx, code, b.build())
     }
 
+    /** "Did you pray?" with a one-tap "Yes" that ticks the prayer. */
+    @Suppress("DEPRECATION")
+    fun askPrayed(ctx: Context, id: String, key: String) {
+        ensureChannel(ctx)
+        val pn = Prayer.name(key)
+        val b = builder(ctx, reminderChannelId(ctx))
+            .setSmallIcon(android.R.drawable.ic_popup_reminder)
+            .setContentTitle("🕌 " + Lang.t("صلّيت $pn؟", "Did you pray $pn?"))
+            .setContentText(Lang.t("دوس صلّيت وهعلّمهالك", "Tap Prayed and I'll tick it for you"))
+            .setContentIntent(openApp(ctx))
+            .setAutoCancel(true)
+        b.addAction(action(android.R.drawable.checkbox_on_background, "✔ " + Lang.t("صلّيت", "Prayed"),
+            broadcast(ctx, ACTION_PRAYED, id, key, id.hashCode() + 8)))
+        post(ctx, id.hashCode() + 7, b.build())
+    }
+
+    /** Ask the home-screen widgets to redraw. */
+    fun refreshWidgets(ctx: Context) {
+        try { TodoWidget.updateAll(ctx, null) } catch (e: Exception) { }
+    }
+
     /** Prayer time: text notification, plus "الله أكبر" out loud if turned on in settings. */
     @Suppress("DEPRECATION")
     fun notifyPrayer(ctx: Context, id: String, key: String) {
@@ -389,6 +424,31 @@ class ReminderReceiver : BroadcastReceiver() {
             }
             Reminders.ACTION_STOP -> {
                 if (id != null) Reminders.dismiss(ctx, id)
+            }
+            Reminders.ACTION_PRE -> {
+                val task = TaskStore(ctx).load().firstOrNull { it.id == id } ?: return
+                val key = task.fixedKey ?: return
+                if (task.done) return
+                val n = AppSettings.preMin(ctx)
+                val pn = Prayer.name(key)
+                Reminders.notify(ctx, id.hashCode() + 6, "🕌 " + Lang.t("قرّب أذان $pn", "$pn is coming up"),
+                    Lang.t("باقي $n دقيقة على أذان $pn", "$n minutes to $pn"))
+            }
+            Reminders.ACTION_TRACK -> {
+                val task = TaskStore(ctx).load().firstOrNull { it.id == id } ?: return
+                val key = task.fixedKey ?: return
+                if (task.done) return
+                Reminders.askPrayed(ctx, task.id, key)
+            }
+            Reminders.ACTION_PRAYED -> {
+                if (id == null) return
+                val store = TaskStore(ctx)
+                val all = store.load()
+                all.firstOrNull { it.id == id }?.let { it.done = true; Reminders.cancel(ctx, it) }
+                store.save(all)
+                Reminders.dismiss(ctx, id)
+                (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id.hashCode() + 7)
+                Reminders.refreshWidgets(ctx)
             }
             Reminders.ACTION_DAILY -> Daily.ensure(ctx)
             Reminders.ACTION_APPT -> {

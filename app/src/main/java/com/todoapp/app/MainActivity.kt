@@ -2844,6 +2844,7 @@ class MainActivity : Activity() {
                 setImageBitmap(bmp); adjustViewBounds = true
                 clipToOutline = true; background = rounded(Color.TRANSPARENT, radius = 14)
                 setOnClickListener { showImage(img) }
+                setOnLongClickListener { pictureMenu(n.id, i); true }
             }, FrameLayout.LayoutParams(-1, -2))
             frame.addView(label("✕", 16f, white, bold = true).apply {
                 gravity = Gravity.CENTER
@@ -2861,8 +2862,15 @@ class MainActivity : Activity() {
                         }.setNegativeButton(L("لأ", "No"), null).show()
                 }
             }, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
-            content.addView(frame, matchWrap(10))
+            val pct = n.sizes[img] ?: 100
+            val full = resources.displayMetrics.widthPixels - dp(32)
+            content.addView(frame, LinearLayout.LayoutParams(full * pct / 100, -2).apply {
+                topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL
+            })
         }
+        if (n.images.isNotEmpty()) content.addView(label(L("اضغط ضغطة طويلة على أي صورة عشان تحركها أو تغيّر حجمها", "Long-press a picture to move or resize it"), 11f, sub).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0)
+        }, matchWrap())
 
         val tools = row()
         tools.addView(label("🖼  " + L("ضيف صورة", "Add picture"), 14f, color).apply {
@@ -2887,6 +2895,27 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         content.addView(tools, matchWrap(14))
         content.addView(label(L("بتتحفظ لوحدها", "Saved automatically"), 11f, sub).apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) }, matchWrap())
+    }
+
+    /** Long-press on a picture in a note: move it up or down, or change its size. */
+    private fun pictureMenu(noteId: String, index: Int) {
+        commitNoteEdits()
+        val items = mutableListOf<Pair<String, (Note, String) -> Unit>>()
+        val count = Notes.notes(this).firstOrNull { it.id == noteId }?.images?.size ?: return
+        if (index > 0) items.add("⬆  " + L("حرّكها لفوق", "Move up") to { n, _ -> java.util.Collections.swap(n.images, index, index - 1) })
+        if (index < count - 1) items.add("⬇  " + L("حرّكها لتحت", "Move down") to { n, _ -> java.util.Collections.swap(n.images, index, index + 1) })
+        listOf(40 to L("صغيرة", "Small"), 60 to L("متوسطة", "Medium"), 80 to L("كبيرة", "Large"), 100 to L("بعرض الصفحة", "Full width")).forEach { (p, name) ->
+            items.add("↔  " + L("الحجم: ", "Size: ") + name + " ($p%)" to { n, img -> n.sizes[img] = p })
+        }
+        AlertDialog.Builder(this).setItems(items.map { it.first }.toTypedArray()) { _, w ->
+            val all = Notes.notes(this)
+            val n = all.firstOrNull { it.id == noteId } ?: return@setItems
+            val img = n.images.getOrNull(index) ?: return@setItems
+            items[w].second(n, img)
+            n.updatedAt = System.currentTimeMillis()
+            Notes.saveNotes(this, all)
+            render()
+        }.show()
     }
 
     private fun showImage(name: String) {

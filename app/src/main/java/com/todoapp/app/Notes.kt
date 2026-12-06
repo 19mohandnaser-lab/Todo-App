@@ -41,18 +41,22 @@ class Note(
     var title: String = "",
     var body: String = "",
     val images: MutableList<String> = mutableListOf(), // file names in files/notes
+    val sizes: MutableMap<String, Int> = mutableMapOf(), // picture file -> percent of the page width
     var updatedAt: Long = System.currentTimeMillis()
 ) {
     fun isEmpty() = title.isBlank() && body.isBlank() && images.isEmpty()
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("folderId", folderId).put("title", title).put("body", body)
-        .put("images", JSONArray().apply { images.forEach { put(it) } }).put("updatedAt", updatedAt)
+        .put("images", JSONArray().apply { images.forEach { put(it) } })
+        .put("sizes", JSONObject().apply { sizes.forEach { (k, v) -> put(k, v) } }).put("updatedAt", updatedAt)
 
     companion object {
         fun fromJson(o: JSONObject): Note {
             val imgs = o.optJSONArray("images") ?: JSONArray()
             return Note(o.getString("id"), o.optString("folderId"), o.optString("title"), o.optString("body"),
-                MutableList(imgs.length()) { imgs.getString(it) }, o.optLong("updatedAt"))
+                MutableList(imgs.length()) { imgs.getString(it) },
+                mutableMapOf<String, Int>().also { m -> o.optJSONObject("sizes")?.let { s -> s.keys().forEach { k -> m[k] = s.getInt(k) } } },
+                o.optLong("updatedAt"))
         }
     }
 }
@@ -180,7 +184,7 @@ object Notes {
             drawText(n.body, bodyPaint, 8f)
             for (img in n.images) {
                 val bmp = thumb(ctx, img, 1200) ?: continue
-                var w = width.toFloat()
+                var w = width.toFloat() * (n.sizes[img] ?: 100) / 100f
                 var h = w * bmp.height / bmp.width
                 val maxH = 360f
                 if (h > maxH) { h = maxH; w = h * bmp.width / bmp.height }

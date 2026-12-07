@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private val reqNotify = 13
     private val reqReminderSound = 14
     private val reqAlarmSound = 15
+    private val reqTimerSound = 24
     private val reqBackupSave = 16
     private val reqBackupLoad = 17
     private val reqLocation = 18
@@ -1867,6 +1868,14 @@ class MainActivity : Activity() {
             card.addView(slider(L("وقت الراحة", "Break time"), StudyTimer.breakMin(this), StudyTimer.MAX_BREAK) {
                 StudyTimer.setBreakMin(this, it)
             }, matchWrap(8))
+            val tName = if (AppSettings.timerSound(this) == AppSettings.DEFAULT) L("زي المنبه العادي", "Same as alarm")
+                else AppSettings.soundName(this, AppSettings.timerSound(this), true)
+            card.addView(label("🔔 " + L("صوت منبه المذاكرة: ", "Study alarm sound: ") + tName + "  ✎", 14f, accent).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                background = rounded(Color.TRANSPARENT, withAlpha(color, 0.5f), radius = 18)
+                setOnClickListener { timerSoundMenu() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(10); gravity = Gravity.CENTER_HORIZONTAL })
         }
 
         fun timerButton(text: String, fill: Int, onTap: () -> Unit) = label(text, 16f, Color.BLACK, bold = true).apply {
@@ -2818,6 +2827,15 @@ class MainActivity : Activity() {
                 1 -> pickSound(reqReminderSound, RingtoneManager.TYPE_NOTIFICATION, AppSettings.reminderSound(this))
                 2 -> { AppSettings.setReminderSound(this, AppSettings.SILENT); render() }
             }
+        }.show()
+    }
+
+    private fun timerSoundMenu() {
+        Sheet.Builder(this).setTitle(L("صوت منبه المذاكرة والراحة", "Study and break alarm sound")).setItems(arrayOf(
+            L("زي صوت المنبه العادي", "Same as the normal alarm"), L("اختار من أصوات الموبايل", "Choose from phone sounds")
+        )) { _, w ->
+            if (w == 0) { AppSettings.setTimerSound(this, AppSettings.DEFAULT); previewSound(AppSettings.timerUri(this)); render() }
+            else pickSound(reqTimerSound, RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE, AppSettings.timerSound(this))
         }.show()
     }
 
@@ -4184,11 +4202,12 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK || data == null) return
         when (requestCode) {
-            reqReminderSound, reqAlarmSound -> {
+            reqReminderSound, reqAlarmSound, reqTimerSound -> {
                 @Suppress("DEPRECATION")
                 val uri = data.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
                 if (uri != null) {
                     if (requestCode == reqReminderSound) AppSettings.setReminderSound(this, uri.toString())
+                    else if (requestCode == reqTimerSound) AppSettings.setTimerSound(this, uri.toString())
                     else AppSettings.setAlarmSound(this, uri.toString())
                     previewSound(uri)
                 }

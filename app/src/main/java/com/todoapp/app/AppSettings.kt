@@ -15,6 +15,13 @@ object AppSettings {
     fun reminderSound(ctx: Context): String = prefs(ctx).getString("reminderSound", DEFAULT) ?: DEFAULT
     fun alarmSound(ctx: Context): String = prefs(ctx).getString("alarmSound", DEFAULT) ?: DEFAULT
 
+    /** Alarm sound just for the study timer: "default" means the same as the general alarm. */
+    fun timerSound(ctx: Context): String = prefs(ctx).getString("timerSound", DEFAULT) ?: DEFAULT
+    fun setTimerSound(ctx: Context, v: String) {
+        prefs(ctx).edit().putString("timerSound", v).apply()
+        Reminders.resetChannels(ctx)
+    }
+
     fun setReminderSound(ctx: Context, v: String) {
         prefs(ctx).edit().putString("reminderSound", v).apply()
         Reminders.resetChannels(ctx)
@@ -95,6 +102,12 @@ object AppSettings {
     fun alarmUri(ctx: Context): Uri? = when (val s = alarmSound(ctx)) {
         DEFAULT, SILENT -> RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        else -> Uri.parse(s)
+    }
+
+    fun timerUri(ctx: Context): Uri? = when (val s = timerSound(ctx)) {
+        DEFAULT -> alarmUri(ctx)
+        SILENT -> null
         else -> Uri.parse(s)
     }
 

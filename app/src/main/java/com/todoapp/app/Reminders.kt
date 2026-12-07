@@ -40,6 +40,7 @@ object Reminders {
 
     private fun reminderChannelId(ctx: Context) = "rem_" + AppSettings.channelVersion(ctx)
     private fun alarmChannelId(ctx: Context) = "alarm_" + AppSettings.channelVersion(ctx)
+    private fun timerChannelId(ctx: Context) = "timer_" + AppSettings.channelVersion(ctx)
     const val PRAYER_CHANNEL = "prayer_1" // silent: the adhan sound is played by AdhanService
 
     fun ensureChannel(ctx: Context) {
@@ -69,6 +70,20 @@ object Reminders {
             nm.createNotificationChannel(ch)
         }
 
+        val timerId = timerChannelId(ctx)
+        if (nm.getNotificationChannel(timerId) == null) {
+            val ch = NotificationChannel(timerId, Lang.t("منبه المذاكرة", "Study timer alarm"), NotificationManager.IMPORTANCE_HIGH)
+            ch.setSound(
+                AppSettings.timerUri(ctx),
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            ch.enableVibration(true)
+            nm.createNotificationChannel(ch)
+        }
+
         if (nm.getNotificationChannel(PRAYER_CHANNEL) == null) {
             val ch = NotificationChannel(PRAYER_CHANNEL, Lang.t("مواعيد الصلاة", "Prayer times"), NotificationManager.IMPORTANCE_HIGH)
             ch.setSound(null, null)
@@ -83,6 +98,7 @@ object Reminders {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.deleteNotificationChannel(reminderChannelId(ctx))
             nm.deleteNotificationChannel(alarmChannelId(ctx))
+            nm.deleteNotificationChannel(timerChannelId(ctx))
         }
         AppSettings.bumpChannelVersion(ctx)
         ensureChannel(ctx)
@@ -390,7 +406,7 @@ object Reminders {
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val b = builder(ctx, alarmChannelId(ctx))
+        val b = builder(ctx, if (id == TIMER_ID) timerChannelId(ctx) else alarmChannelId(ctx))
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(Lang.t("🔔 منبه", "🔔 Alarm"))
             .setContentText(title)
@@ -408,7 +424,7 @@ object Reminders {
                 broadcast(ctx, ACTION_SNOOZE, id, title, id.hashCode() + 2)
             ))
         if (Build.VERSION.SDK_INT < 26) {
-            b.setSound(AppSettings.alarmUri(ctx), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
+            b.setSound(if (id == TIMER_ID) AppSettings.timerUri(ctx) else AppSettings.alarmUri(ctx), AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
             b.setDefaults(Notification.DEFAULT_VIBRATE)
         }
         val n = b.build()

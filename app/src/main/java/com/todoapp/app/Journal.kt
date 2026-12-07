@@ -1,6 +1,9 @@
 package com.todoapp.app
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
 
 /** How you feel each day: 1 = low, 2 = okay, 3 = good. Kept in the "tasks" prefs so it is part of the backup. */
 object Mood {
@@ -17,4 +20,42 @@ object Mood {
         1 -> Lang.t("معلش، خلّي النهارده خفيف. حاجة صغيرة كفاية 🤍", "It's okay. Keep today light. One small thing is enough 🤍")
         else -> ""
     }
+}
+
+/** A message to yourself that stays locked until a day you choose. */
+class Capsule(val id: String = UUID.randomUUID().toString(), var text: String, val created: String, var open: String) {
+    fun toJson() = JSONObject().put("id", id).put("text", text).put("created", created).put("open", open)
+    fun isOpen() = Days.today() >= open
+    companion object {
+        fun fromJson(o: JSONObject) = Capsule(o.getString("id"), o.optString("text"), o.optString("created"), o.optString("open"))
+    }
+}
+
+object Capsules {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+
+    fun load(ctx: Context): MutableList<Capsule> {
+        val arr = runCatching { JSONArray(prefs(ctx).getString("capsules", "[]")) }.getOrDefault(JSONArray())
+        return MutableList(arr.length()) { Capsule.fromJson(arr.getJSONObject(it)) }.sortedBy { it.open }.toMutableList()
+    }
+
+    fun save(ctx: Context, list: List<Capsule>) {
+        val old = load(ctx)
+        val arr = JSONArray(); list.forEach { arr.put(it.toJson()) }
+        prefs(ctx).edit().putString("capsules", arr.toString()).apply()
+        old.filter { o -> list.none { it.id == o.id } }.forEach { Reminders.cancelCapsule(ctx, it.id) }
+        scheduleAll(ctx, list)
+    }
+
+    /** A notification at 9 am on the day each locked capsule opens. */
+    fun scheduleAll(ctx: Context, given: List<Capsule>? = null) {
+        val now = System.currentTimeMillis()
+        (given ?: load(ctx)).forEach { c ->
+            Reminders.cancelCapsule(ctx, c.id)
+            val at = Days.millis(c.open, 9 * 60)
+            if (at > now) Reminders.scheduleCapsule(ctx, c.id, at)
+        }
+    }
+
+    fun daysLeft(c: Capsule): Int = Exams.daysLeft(c.open)
 }

@@ -67,6 +67,7 @@ class MainActivity : Activity() {
     private val TRASH = "trash"
     private val SCHEDULE = "schedule"
     private val EXAMS = "exams"
+    private val CAPSULES = "capsules"
     private val DECKS = "decks"
     private val DECK = "deck"
     private val REVIEW = "review"
@@ -598,6 +599,7 @@ class MainActivity : Activity() {
             TRASH -> renderTrash()
             SCHEDULE -> renderSchedule()
             EXAMS -> renderExams()
+            CAPSULES -> renderCapsules()
             DECKS -> renderDecks()
             DECK -> renderDeck(screen.arg ?: "")
             REVIEW -> renderReview(screen.arg ?: "")
@@ -668,6 +670,8 @@ class MainActivity : Activity() {
             if (dn.isBlank()) "📝 " + L("ملاحظات اليوم", "Notes for the day") else "📝 " + dn.lineSequence().first(),
             12f, if (dn.isBlank()) starOff else sub).apply { maxLines = 1; setPadding(0, dp(8), 0, 0) })
         content.addView(todayCard, matchWrap(12))
+
+        lifeRow()
 
         // Cards in the order you arranged them; wide ones take a full row, the others sit two side by side.
         val arrangeRow = row().apply { setPadding(0, dp(14), 0, 0) }
@@ -937,6 +941,108 @@ class MainActivity : Activity() {
         r.addView(door("🃏 " + L("فلاش كاردز", "Flashcards"), Flash.cards(this).size.let { if (it == 0) null else L("$it كارت", "$it cards") }, DECKS),
             LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(r, matchWrap())
+    }
+
+    /** Small doors on the home screen to the personal extras. */
+    private fun lifeRow() {
+        val doors = mutableListOf<Triple<String, String?, String>>()
+        val locked = Capsules.load(this).count { !it.isOpen() }
+        doors.add(Triple("⏳ " + L("كبسولة الزمن", "Time capsule"), if (locked == 0) null else L("$locked مقفولة", "$locked locked"), CAPSULES))
+        for (pair in doors.chunked(2)) {
+            val r = row().apply { setPadding(0, dp(10), 0, 0) }
+            for ((i, d) in pair.withIndex()) {
+                r.addView(column().apply {
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = rounded(cardColor())
+                    addView(label(d.first, 15f, bold = true))
+                    if (d.second != null) addView(label(d.second!!, 12f, accent))
+                    setOnClickListener { go(Screen(d.third)) }
+                }, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i == 0) marginEnd = dp(8) })
+            }
+            if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            content.addView(r, matchWrap())
+        }
+    }
+
+    private fun renderCapsules() {
+        header(L("كبسولة الزمن", "Time capsule"), showBack = true)
+        content.addView(label(L("اكتب رسالة لنفسك وتتقفل لحد يوم تحدده. يوم ما تتفتح هيجيلك إشعار.",
+            "Write a message to your future self. It stays locked until the day you pick, then you get a notification."), 13f, sub), matchWrap(0))
+        content.addView(label("+  " + L("كبسولة جديدة", "New capsule"), 15f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { capsuleDialog() }
+        }, matchWrap(12))
+        val list = Capsules.load(this)
+        if (list.isEmpty()) content.addView(label(L("مفيش كبسولات لسه.", "No capsules yet."), 14f, sub).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
+        }, matchWrap())
+        for (c in list) {
+            val open = c.isOpen()
+            val card = column().apply {
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = rounded(cardColor(), if (open) accent else null)
+            }
+            card.addView(label(if (open) "📬 " + L("اتفتحت", "Opened") else "🔒 " + L("باقي ${Capsules.daysLeft(c)} يوم", "${Capsules.daysLeft(c)} days left"), 15f, if (open) accent else white, bold = true))
+            card.addView(label(L("كتبتها: ", "Written: ") + Days.dayLabel(c.created) + "  ·  " + L("تتفتح: ", "Opens: ") + Days.dayLabel(c.open), 12f, sub).apply { setPadding(0, dp(2), 0, 0) })
+            if (open) card.addView(label(c.text, 15f).apply { setPadding(0, dp(10), 0, 0) })
+            card.setOnClickListener {
+                if (!open) Toast.makeText(this, L("لسه مقفولة لحد ${Days.dayLabel(c.open)} 🔒", "Locked until ${Days.dayLabel(c.open)} 🔒"), Toast.LENGTH_SHORT).show()
+            }
+            card.setOnLongClickListener {
+                Sheet.Builder(this).setTitle(L("تمسح الكبسولة دي؟", "Delete this capsule?"))
+                    .setPositiveButton(L("امسح", "Delete")) { _, _ -> Capsules.save(this, Capsules.load(this).filter { it.id != c.id }); render() }
+                    .setNegativeButton(L("إلغاء", "Cancel"), null).show()
+                true
+            }
+            content.addView(card, matchWrap(10))
+        }
+    }
+
+    private fun capsuleDialog() {
+        var openDay = Days.offset(today, 30)
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
+        val text = EditText(this).apply {
+            hint = L("اكتب رسالتك لنفسك...", "Write to your future self...")
+            minLines = 5
+            gravity = Gravity.TOP or Gravity.START
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(text)
+        val dateBtn = label("", 15f, accent).apply { setPadding(0, dp(14), 0, dp(8)) }
+        fun showDate() { dateBtn.text = "🔒 " + L("تتفتح: ", "Opens: ") + Days.dayLabel(openDay) + "  ✎" }
+        showDate()
+        dateBtn.setOnClickListener {
+            val cal = Days.calendarOf(openDay)
+            DatePickerDialog(this, android.R.style.Theme_DeviceDefault_Dialog_Alert, { _, y, mo, d ->
+                val picked = "%04d-%02d-%02d".format(Locale.US, y, mo + 1, d)
+                openDay = if (picked <= today) Days.offset(today, 1) else picked
+                showDate()
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).also { Ui.skinPicker(it) }
+        }
+        box.addView(dateBtn)
+        val quick = row()
+        for ((label, days) in listOf(L("شهر", "1 month") to 30, L("٣ شهور", "3 months") to 90, L("٦ شهور", "6 months") to 180, L("سنة", "1 year") to 365)) {
+            quick.addView(Ui.chip(this, label, false) { openDay = Days.offset(today, days); showDate() },
+                LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(6) })
+        }
+        box.addView(HorizontalScrollView(this).apply { addView(quick); isHorizontalScrollBarEnabled = false })
+        val dialog = Sheet.Builder(this)
+            .setTitle(L("كبسولة جديدة", "New capsule"))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(L("اقفلها", "Lock it"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                val t = text.text.toString().trim()
+                if (t.isEmpty()) { text.error = L("اكتب رسالة", "Write something"); return@setOnClickListener }
+                Capsules.save(this, Capsules.load(this).also { it.add(Capsule(text = t, created = today, open = openDay)) })
+                dialog.dismiss(); render()
+            }
+        }
+        dialog.show()
     }
 
     private fun countdownText(day: String): String {

@@ -19,6 +19,7 @@ object Reminders {
     const val ACTION_DEADLINE = "com.todoapp.app.DEADLINE"
     const val ACTION_DAILY = "com.todoapp.app.DAILY"
     const val ACTION_EXAM = "com.todoapp.app.EXAM"
+    const val ACTION_CAPSULE = "com.todoapp.app.CAPSULE"
     const val ACTION_WEEKLY = "com.todoapp.app.WEEKLY"
     const val ACTION_MORNING = "com.todoapp.app.MORNING"
     const val ACTION_TIMER = "com.todoapp.app.TIMER"
@@ -173,6 +174,14 @@ object Reminders {
     /** An exam alert; [kind] is "eve", "soon" or "today". */
     fun scheduleExam(ctx: Context, id: String, kind: String, at: Long) =
         setAlarm(ctx, at, broadcast(ctx, ACTION_EXAM, id, kind, id.hashCode() + 30 + examKinds.indexOf(kind)))
+
+    fun scheduleCapsule(ctx: Context, id: String, at: Long) =
+        setAlarm(ctx, at, broadcast(ctx, ACTION_CAPSULE, id, "", id.hashCode() + 60))
+
+    fun cancelCapsule(ctx: Context, id: String) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        am.cancel(broadcast(ctx, ACTION_CAPSULE, id, "", id.hashCode() + 60))
+    }
 
     fun cancelExam(ctx: Context, id: String) {
         val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -504,6 +513,13 @@ class ReminderReceiver : BroadcastReceiver() {
                         Lang.t("بالتوفيق! ركّز وهتعدّيها", "Good luck! You've got this")
                 }
                 Reminders.notify(ctx, id.hashCode() + 40 + kind.length, t, text)
+            }
+            Reminders.ACTION_CAPSULE -> {
+                val c = Capsules.load(ctx).firstOrNull { it.id == id } ?: return
+                Reminders.notify(
+                    ctx, id.hashCode() + 61, "⏳ " + Lang.t("كبسولة الزمن اتفتحت", "Your time capsule is open"),
+                    Lang.t("رسالة كتبتها لنفسك يوم ${Days.dayLabel(c.created)}. افتحها وشوفها", "A message you wrote to yourself on ${Days.dayLabel(c.created)}")
+                )
             }
             Reminders.ACTION_WEEKLY -> {
                 if (AppSettings.weeklyReport(ctx))

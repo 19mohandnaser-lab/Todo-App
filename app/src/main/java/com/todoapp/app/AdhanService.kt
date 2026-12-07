@@ -164,6 +164,17 @@ class AdhanService : Service() {
             val arabic = text.any { it in '\u0600'..'\u06FF' }
             e.setLanguage(if (arabic) java.util.Locale("ar") else java.util.Locale.ENGLISH)
             e.setSpeechRate(0.85f)
+            val female = AppSettings.voiceGender(this) == 1
+            // Some phones name their voices by gender; use that when it is there, and always shift the pitch so the two sound different.
+            try {
+                val lang = if (arabic) "ar" else "en"
+                val pick = e.voices?.filter { it.locale.language == lang && !it.isNetworkConnectionRequired }?.firstOrNull { v ->
+                    val n = (v.name + " " + v.features.joinToString(" ")).lowercase()
+                    if (female) n.contains("female") else n.contains("male") && !n.contains("female")
+                }
+                if (pick != null) e.voice = pick
+            } catch (ex: Exception) { }
+            e.setPitch(if (female) 1.2f else 0.75f)
             e.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             e.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {

@@ -25,6 +25,10 @@ object AppSettings {
         Reminders.resetChannels(ctx)
     }
 
+    /** Voice for reminders that are read out loud: 0 = male, 1 = female. */
+    fun voiceGender(ctx: Context): Int = prefs(ctx).getInt("voiceGender", 0)
+    fun setVoiceGender(ctx: Context, v: Int) = prefs(ctx).edit().putInt("voiceGender", v).apply()
+
     fun deadlineWarning(ctx: Context): Boolean = prefs(ctx).getBoolean("deadlineWarning", true)
     fun setDeadlineWarning(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("deadlineWarning", on).apply()
 

@@ -2555,6 +2555,16 @@ class MainActivity : Activity() {
 
         sectionTitle(L("التنبيهات", "Notifications"))
         optionRow(L("صوت التذكير", "Reminder sound"), AppSettings.soundName(this, AppSettings.reminderSound(this), false)) { reminderSoundMenu() }
+        optionRow("🗣 " + L("صوت قراءة التذكير", "Voice reading reminders"),
+            if (AppSettings.voiceGender(this) == 0) L("ذكر", "Male") else L("أنثى", "Female")) {
+            Sheet.Builder(this)
+                .setTitle(L("مين يقرأ التذكير؟", "Who reads the reminder?"))
+                .setItems(arrayOf(L("صوت ذكر", "Male voice"), L("صوت أنثى", "Female voice"))) { _, w ->
+                    AppSettings.setVoiceGender(this, w)
+                    Memos.speak(this, L("ده اختبار للصوت", "This is a voice test"))
+                    render()
+                }.show()
+        }
         optionRow(L("صوت المنبه", "Alarm sound"), AppSettings.soundName(this, AppSettings.alarmSound(this), true)) { alarmSoundMenu() }
         optionRow(L("تنبيه قبل الديدلاين بنص ساعة", "Warn 30 min before deadline"), onOff(AppSettings.deadlineWarning(this))) {
             val on = !AppSettings.deadlineWarning(this)

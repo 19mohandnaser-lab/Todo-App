@@ -3,7 +3,7 @@ package com.todoapp.app
 import android.content.Context
 
 /**
- * Study timer: study → break (starts by itself) → rings like an alarm when the break ends.
+ * Study timer: study → rings like an alarm → break (starts by itself) → rings like an alarm when the break ends.
  * State is saved so it keeps going when the app is closed.
  */
 object StudyTimer {
@@ -95,10 +95,10 @@ object StudyTimer {
                 val end = now + breakMin(ctx) * 60_000L
                 prefs(ctx).edit().putString("phase", BREAK).putLong("endAt", end).putLong("startedAt", now).putBoolean("paused", false).apply()
                 Reminders.scheduleTimer(ctx, end)
-                Reminders.notify(
-                    ctx, 770010, Lang.t("☕ وقت الراحة", "☕ Break time"),
-                    Lang.t("خلصت ${Days.minutesLabel(studyMin(ctx))} مذاكرة. راحة ${Days.minutesLabel(breakMin(ctx))}",
-                        "${Days.minutesLabel(studyMin(ctx))} of study done. ${Days.minutesLabel(breakMin(ctx))} break")
+                Reminders.ringAlarm(
+                    ctx, Reminders.TIMER_ID,
+                    Lang.t("☕ وقت الراحة: خلصت ${Days.minutesLabel(studyMin(ctx))} مذاكرة، راحة ${Days.minutesLabel(breakMin(ctx))}",
+                        "☕ Break time: ${Days.minutesLabel(studyMin(ctx))} of study done, ${Days.minutesLabel(breakMin(ctx))} break")
                 )
             }
             BREAK -> {

@@ -70,6 +70,7 @@ class MainActivity : Activity() {
     private val CAPSULES = "capsules"
     private val GOALS = "goals"
     private val DIARY = "diary"
+    private val ACHIEVE = "achieve"
     private val DECKS = "decks"
     private val DECK = "deck"
     private val REVIEW = "review"
@@ -185,6 +186,8 @@ class MainActivity : Activity() {
         tasks = Daily.ensure(this)
         cats = store.loadCats()
         appts = Appointments.load(this)
+        Challenge.check(this).forEach { Toast.makeText(this, "⚡ " + L("خلّصت التحدي: ", "Challenge done: ") + it.title, Toast.LENGTH_LONG).show() }
+        Badges.check(this).forEach { Toast.makeText(this, "🏅 " + L("شارة جديدة: ", "New badge: ") + it.title, Toast.LENGTH_LONG).show() }
         handler.removeCallbacks(ticker)
         handler.removeCallbacks(secondTicker)
         handler.post(ticker)
@@ -604,6 +607,7 @@ class MainActivity : Activity() {
             CAPSULES -> renderCapsules()
             GOALS -> renderGoals()
             DIARY -> renderDiary()
+            ACHIEVE -> renderAchievements()
             DECKS -> renderDecks()
             DECK -> renderDeck(screen.arg ?: "")
             REVIEW -> renderReview(screen.arg ?: "")
@@ -950,6 +954,9 @@ class MainActivity : Activity() {
     /** Small doors on the home screen to the personal extras. */
     private fun lifeRow() {
         val doors = mutableListOf<Triple<String, String?, String>>()
+        val chal = Challenge.forWeek(WeekGoals.weekStart(today))
+        val chalNow = Challenge.progress(this, chal, WeekGoals.weekStart(today)).coerceAtMost(chal.target)
+        doors.add(Triple("🏅 " + L("إنجازاتي", "Achievements"), chal.icon + " " + (if (chal.id == "study") "${chalNow / 60}/${chal.target / 60}" + L(" ساعة", " h") else "$chalNow/${chal.target}"), ACHIEVE))
         doors.add(Triple("🌙 " + L("دفتري", "My diary"), if (Diary.has(this, today)) "✅ " + L("كتبت النهارده", "Written today") else null, DIARY))
         val wg = WeekGoals.forWeek(this, WeekGoals.weekStart(today))
         doors.add(Triple("🎯 " + L("أهداف الأسبوع", "Weekly goals"), if (wg.isEmpty()) null else L("${wg.count { it.done }} من ${wg.size}", "${wg.count { it.done }} of ${wg.size}"), GOALS))
@@ -968,6 +975,44 @@ class MainActivity : Activity() {
             }
             if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             content.addView(r, matchWrap())
+        }
+    }
+
+    private fun renderAchievements() {
+        header(L("إنجازاتي", "Achievements"), showBack = true)
+        val week = WeekGoals.weekStart(today)
+        val chal = Challenge.forWeek(week)
+        val now = Challenge.progress(this, chal, week)
+        val doneIt = week in Challenge.doneWeeks(this) || now >= chal.target
+        sectionTitle(L("تحدي الأسبوع", "This week's challenge"))
+        val card = column().apply {
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = rounded(cardColor(), if (doneIt) accent else null)
+        }
+        card.addView(label(chal.icon + "  " + chal.title + if (doneIt) "  🎉" else "", 17f, bold = true))
+        val shown = now.coerceAtMost(chal.target)
+        card.addView(label(if (chal.id == "study") L("${shown / 60} ساعة و${shown % 60} دقيقة من ${chal.target / 60} ساعات", "${shown / 60} h ${shown % 60} min of ${chal.target / 60} h")
+            else "$shown / ${chal.target} " + chal.unit, 13f, sub).apply { setPadding(0, dp(4), 0, dp(6)) })
+        card.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = chal.target; progress = shown }, matchWrap(4))
+        card.addView(label(L("بينتهي يوم الجمعة. خلصت ${Challenge.doneWeeks(this).size} تحدي قبل كده.", "Ends Friday. You've finished ${Challenge.doneWeeks(this).size} so far."), 12f, sub).apply { setPadding(0, dp(8), 0, 0) })
+        content.addView(card, matchWrap(4))
+
+        val got = Badges.unlocked(this)
+        sectionTitle(L("الشارات", "Badges") + "  ${got.size}/${Badges.all.size}")
+        for (b in Badges.all) {
+            val has = b.id in got
+            val r = row().apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(cardColor(), if (has) accent else null)
+                gravity = Gravity.CENTER_VERTICAL
+                alpha = if (has) 1f else 0.5f
+            }
+            r.addView(label(if (has) b.icon else "🔒", 26f).apply { setPadding(0, 0, dp(14), 0) })
+            r.addView(column().apply {
+                addView(label(b.title, 15f, bold = true))
+                addView(label(if (has) L("اتفتحت ", "Earned ") + Days.dayLabel(got[b.id]!!) else b.hint, 12f, if (has) accent else sub))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            content.addView(r, matchWrap(8))
         }
     }
 

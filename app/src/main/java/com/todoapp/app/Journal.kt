@@ -59,3 +59,34 @@ object Capsules {
 
     fun daysLeft(c: Capsule): Int = Exams.daysLeft(c.open)
 }
+
+/** One goal for a week. [week] is the Saturday the week starts on. */
+class WeekGoal(val id: String = UUID.randomUUID().toString(), var text: String, val week: String, var done: Boolean = false) {
+    fun toJson() = JSONObject().put("id", id).put("text", text).put("week", week).put("done", done)
+    companion object {
+        fun fromJson(o: JSONObject) = WeekGoal(o.getString("id"), o.optString("text"), o.optString("week"), o.optBoolean("done"))
+    }
+}
+
+object WeekGoals {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+
+    /** The Saturday on or before [day] (weeks start on Saturday). */
+    fun weekStart(day: String): String {
+        var d = day
+        while (Days.weekday(d) != java.util.Calendar.SATURDAY) d = Days.offset(d, -1)
+        return d
+    }
+
+    fun load(ctx: Context): MutableList<WeekGoal> {
+        val arr = runCatching { JSONArray(prefs(ctx).getString("wgoals", "[]")) }.getOrDefault(JSONArray())
+        return MutableList(arr.length()) { WeekGoal.fromJson(arr.getJSONObject(it)) }
+    }
+
+    fun save(ctx: Context, list: List<WeekGoal>) {
+        val arr = JSONArray(); list.forEach { arr.put(it.toJson()) }
+        prefs(ctx).edit().putString("wgoals", arr.toString()).apply()
+    }
+
+    fun forWeek(ctx: Context, week: String) = load(ctx).filter { it.week == week }
+}

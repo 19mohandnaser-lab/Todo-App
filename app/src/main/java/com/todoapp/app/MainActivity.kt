@@ -68,6 +68,7 @@ class MainActivity : Activity() {
     private val SCHEDULE = "schedule"
     private val EXAMS = "exams"
     private val CAPSULES = "capsules"
+    private val GOALS = "goals"
     private val DECKS = "decks"
     private val DECK = "deck"
     private val REVIEW = "review"
@@ -600,6 +601,7 @@ class MainActivity : Activity() {
             SCHEDULE -> renderSchedule()
             EXAMS -> renderExams()
             CAPSULES -> renderCapsules()
+            GOALS -> renderGoals()
             DECKS -> renderDecks()
             DECK -> renderDeck(screen.arg ?: "")
             REVIEW -> renderReview(screen.arg ?: "")
@@ -946,6 +948,8 @@ class MainActivity : Activity() {
     /** Small doors on the home screen to the personal extras. */
     private fun lifeRow() {
         val doors = mutableListOf<Triple<String, String?, String>>()
+        val wg = WeekGoals.forWeek(this, WeekGoals.weekStart(today))
+        doors.add(Triple("🎯 " + L("أهداف الأسبوع", "Weekly goals"), if (wg.isEmpty()) null else L("${wg.count { it.done }} من ${wg.size}", "${wg.count { it.done }} of ${wg.size}"), GOALS))
         val locked = Capsules.load(this).count { !it.isOpen() }
         doors.add(Triple("⏳ " + L("كبسولة الزمن", "Time capsule"), if (locked == 0) null else L("$locked مقفولة", "$locked locked"), CAPSULES))
         for (pair in doors.chunked(2)) {
@@ -962,6 +966,112 @@ class MainActivity : Activity() {
             if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             content.addView(r, matchWrap())
         }
+    }
+
+    private fun renderGoals() {
+        header(L("أهداف الأسبوع", "Weekly goals"), showBack = true)
+        val week = WeekGoals.weekStart(today)
+        content.addView(label(Days.dayLabel(week) + "  →  " + Days.dayLabel(Days.offset(week, 6)), 13f, sub), matchWrap(0))
+        val all = WeekGoals.load(this)
+        val mine = all.filter { it.week == week }
+        val doneCount = mine.count { it.done }
+        if (mine.isNotEmpty()) {
+            content.addView(label(L("$doneCount من ${mine.size} اتحققوا", "$doneCount of ${mine.size} done") + if (doneCount == mine.size) " 🎉" else "", 15f, accent, bold = true), matchWrap(10))
+            content.addView(ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = mine.size; progress = doneCount
+            }, matchWrap(6))
+        }
+        content.addView(label("+  " + L("هدف جديد", "New goal"), 15f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { goalDialog(null, week) }
+        }, matchWrap(12))
+
+        val lastWeek = Days.offset(week, -7)
+        val carry = all.filter { it.week == lastWeek && !it.done }
+        if (carry.isNotEmpty()) {
+            content.addView(label("↪ " + L("رحّل ${carry.size} هدف مخلصش من الأسبوع اللي فات", "Carry over ${carry.size} unfinished from last week"), 14f, white).apply {
+                gravity = Gravity.CENTER
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = Ui.shape(Color.TRANSPARENT, Color.argb(110, 154, 160, 166), Ui.pill(this@MainActivity), 1.5f)
+                setOnClickListener {
+                    val now = WeekGoals.load(this@MainActivity)
+                    carry.forEach { c -> if (now.none { it.week == week && it.text == c.text }) now.add(WeekGoal(text = c.text, week = week)) }
+                    WeekGoals.save(this@MainActivity, now); render()
+                }
+            }, matchWrap(8))
+        }
+
+        if (mine.isEmpty()) content.addView(label(L("مفيش أهداف للأسبوع ده. ضيف أهدافك وعلّم عليها وانت بتخلصها.", "No goals for this week yet. Add some and tick them off."), 14f, sub).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
+        }, matchWrap())
+        for (g in mine) {
+            val r = row().apply {
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = rounded(cardColor())
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            r.addView(label(if (g.done) "☑" else "☐", 22f, if (g.done) accent else sub).apply { setPadding(0, 0, dp(12), 0) })
+            r.addView(label(g.text, 16f, if (g.done) sub else white).apply {
+                if (g.done) paintFlags = paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            r.setOnClickListener {
+                val list = WeekGoals.load(this); list.firstOrNull { it.id == g.id }?.let { it.done = !it.done }
+                WeekGoals.save(this, list); render()
+            }
+            r.setOnLongClickListener { goalDialog(g, week); true }
+            content.addView(r, matchWrap(8))
+        }
+
+        // Earlier weeks, newest first.
+        val past = all.filter { it.week < week }.groupBy { it.week }.toSortedMap(compareByDescending { it }).entries.take(4)
+        if (past.isNotEmpty()) {
+            sectionTitle(L("أسابيع فاتت", "Earlier weeks"))
+            for ((w, gs) in past) {
+                content.addView(label(Days.dayLabel(w) + " · " + L("${gs.count { it.done }} من ${gs.size}", "${gs.count { it.done }} of ${gs.size}"), 13f, sub).apply {
+                    setPadding(dp(4), dp(2), 0, dp(2))
+                })
+            }
+        }
+    }
+
+    private fun goalDialog(existing: WeekGoal?, week: String) {
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
+        val text = EditText(this).apply {
+            hint = L("الهدف (مثلاً: أخلّص باب الفيزيا)", "Goal (e.g. finish the physics chapter)")
+            setText(existing?.text ?: "")
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(text)
+        val b = Sheet.Builder(this)
+            .setTitle(if (existing == null) L("هدف جديد", "New goal") else L("تعديل الهدف", "Edit goal"))
+            .setView(box)
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null)
+        if (existing != null) b.setNeutralButton(L("امسح", "Delete"), null)
+        val dialog = b.create()
+        dialog.setOnShowListener {
+            dialog.getButton(Sheet.BUTTON_NEUTRAL)?.let { del ->
+                del.setTextColor(red)
+                del.setOnClickListener {
+                    WeekGoals.save(this, WeekGoals.load(this).filter { it.id != existing?.id })
+                    dialog.dismiss(); render()
+                }
+            }
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                val t = text.text.toString().trim()
+                if (t.isEmpty()) { text.error = L("اكتب الهدف", "Enter the goal"); return@setOnClickListener }
+                val list = WeekGoals.load(this)
+                if (existing == null) list.add(WeekGoal(text = t, week = week))
+                else list.firstOrNull { it.id == existing.id }?.text = t
+                WeekGoals.save(this, list)
+                dialog.dismiss(); render()
+            }
+        }
+        dialog.show()
+        text.requestFocus()
     }
 
     private fun renderCapsules() {

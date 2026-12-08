@@ -69,6 +69,7 @@ class MainActivity : Activity() {
     private val EXAMS = "exams"
     private val CAPSULES = "capsules"
     private val GOALS = "goals"
+    private val DIARY = "diary"
     private val DECKS = "decks"
     private val DECK = "deck"
     private val REVIEW = "review"
@@ -602,6 +603,7 @@ class MainActivity : Activity() {
             EXAMS -> renderExams()
             CAPSULES -> renderCapsules()
             GOALS -> renderGoals()
+            DIARY -> renderDiary()
             DECKS -> renderDecks()
             DECK -> renderDeck(screen.arg ?: "")
             REVIEW -> renderReview(screen.arg ?: "")
@@ -948,6 +950,7 @@ class MainActivity : Activity() {
     /** Small doors on the home screen to the personal extras. */
     private fun lifeRow() {
         val doors = mutableListOf<Triple<String, String?, String>>()
+        doors.add(Triple("🌙 " + L("دفتري", "My diary"), if (Diary.has(this, today)) "✅ " + L("كتبت النهارده", "Written today") else null, DIARY))
         val wg = WeekGoals.forWeek(this, WeekGoals.weekStart(today))
         doors.add(Triple("🎯 " + L("أهداف الأسبوع", "Weekly goals"), if (wg.isEmpty()) null else L("${wg.count { it.done }} من ${wg.size}", "${wg.count { it.done }} of ${wg.size}"), GOALS))
         val locked = Capsules.load(this).count { !it.isOpen() }
@@ -966,6 +969,66 @@ class MainActivity : Activity() {
             if (pair.size == 1) r.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             content.addView(r, matchWrap())
         }
+    }
+
+    private fun renderDiary() {
+        header(L("دفتري", "My diary"), showBack = true)
+        val todays = Diary.get(this, today)
+        content.addView(label(if (todays == null) "✍️ " + L("اكتب مراجعة النهارده", "Write today's review") else "✎ " + L("عدّل مراجعة النهارده", "Edit today's review"), 15f, accent).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(13), dp(12), dp(13))
+            background = rounded(cardColor())
+            setOnClickListener { diaryDialog(today) }
+        }, matchWrap(8))
+        val days = Diary.days(this)
+        if (days.isEmpty()) content.addView(label(L("لسه مفيش حاجة مكتوبة. كل ليلة ٣ أسئلة بسيطة وبتتحفظ هنا.", "Nothing yet. Three quick questions each night, saved here."), 14f, sub).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(24), 0, 0)
+        }, matchWrap())
+        for (d in days) {
+            val a = Diary.get(this, d) ?: continue
+            val card = column().apply {
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = rounded(cardColor())
+                setOnClickListener { diaryDialog(d) }
+            }
+            val mood = Mood.get(this, d)
+            card.addView(label(Days.dayLabel(d) + if (mood != 0) "  " + Mood.faces[mood] else "", 15f, accent, bold = true))
+            Diary.questions.forEachIndexed { i, q ->
+                val ans = a.getOrNull(i)?.trim().orEmpty()
+                if (ans.isNotEmpty()) {
+                    card.addView(label(q, 12f, sub).apply { setPadding(0, dp(8), 0, 0) })
+                    card.addView(label(ans, 15f))
+                }
+            }
+            content.addView(card, matchWrap(10))
+        }
+    }
+
+    private fun diaryDialog(day: String) {
+        val old = Diary.get(this, day)
+        val box = column().apply { setPadding(dp(22), dp(8), dp(22), dp(4)); layoutDirection = direction() }
+        val fields = Diary.questions.mapIndexed { i, q ->
+            box.addView(label(q, 13f, sub).apply { setPadding(0, if (i == 0) 0 else dp(12), 0, dp(4)) })
+            EditText(this).apply {
+                setText(old?.getOrNull(i) ?: "")
+                minLines = 2
+                gravity = Gravity.TOP or Gravity.START
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            }.also { box.addView(it) }
+        }
+        val dialog = Sheet.Builder(this)
+            .setTitle("🌙 " + Days.dayLabel(day))
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton(L("حفظ", "Save"), null)
+            .setNegativeButton(L("إلغاء", "Cancel"), null).create()
+        dialog.setOnShowListener {
+            dialog.getButton(Sheet.BUTTON_POSITIVE).setOnClickListener {
+                Diary.save(this, day, fields.map { it.text.toString().trim() })
+                dialog.dismiss(); render()
+            }
+        }
+        dialog.show()
     }
 
     private fun renderGoals() {
@@ -2829,6 +2892,15 @@ class MainActivity : Activity() {
         }
         if (cd > 0) content.addView(label(L("بيمسح مهام اليوم اللي فات وملاحظات الأيام وأوقات المذاكرة القديمة. المهام المتكررة وعدّاد الصلاة مش بيتأثروا، وملاحظات قسم \"ملاحظات\" مش بتتمسح.",
             "Removes old tasks, day notes and study times. Repeating tasks and the prayer streak are kept, and the Notes tab is untouched."), 11f, sub).apply { setPadding(dp(4), dp(4), dp(4), 0) })
+        optionRow("🌙 " + L("مراجعة آخر اليوم", "Evening review"), onOff(AppSettings.diaryOn(this))) {
+            AppSettings.setDiaryOn(this, !AppSettings.diaryOn(this))
+            Reminders.scheduleDiary(this); render()
+        }
+        if (AppSettings.diaryOn(this)) optionRow(L("ميعاد المراجعة", "Review time"), Days.timeLabel(AppSettings.diaryMin(this))) {
+            pickTime(L("ميعاد مراجعة اليوم", "Evening review time"), AppSettings.diaryMin(this)) {
+                AppSettings.setDiaryMin(this, it); Reminders.scheduleDiary(this); render()
+            }
+        }
         optionRow("📊 " + L("تقرير آخر الأسبوع (الجمعة 8 مساءً)", "Weekly report (Friday 8 pm)"), onOff(AppSettings.weeklyReport(this))) {
             AppSettings.setWeeklyReport(this, !AppSettings.weeklyReport(this))
             Reminders.scheduleWeekly(this); render()

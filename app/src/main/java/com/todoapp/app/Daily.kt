@@ -118,6 +118,7 @@ object Daily {
         Exams.scheduleAll(ctx)
         Capsules.scheduleAll(ctx)
         Reminders.scheduleWeekly(ctx)
+        Reminders.scheduleDiary(ctx)
         return tasks
     }
 

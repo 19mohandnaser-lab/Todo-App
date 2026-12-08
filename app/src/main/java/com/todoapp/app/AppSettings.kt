@@ -60,6 +60,12 @@ object AppSettings {
     fun studyGoal(ctx: Context): Int = prefs(ctx).getInt("studyGoal", 0)
     fun setStudyGoal(ctx: Context, v: Int) = prefs(ctx).edit().putInt("studyGoal", v).apply()
     /** A Friday-evening summary of the week. */
+    /** The evening review notification: on/off and the time (minute of the day, default 10 pm). */
+    fun diaryOn(ctx: Context): Boolean = prefs(ctx).getBoolean("diaryOn", true)
+    fun setDiaryOn(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("diaryOn", v).apply()
+    fun diaryMin(ctx: Context): Int = prefs(ctx).getInt("diaryMin", 22 * 60)
+    fun setDiaryMin(ctx: Context, v: Int) = prefs(ctx).edit().putInt("diaryMin", v).apply()
+
     fun weeklyReport(ctx: Context): Boolean = prefs(ctx).getBoolean("weeklyReport", true)
     fun setWeeklyReport(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("weeklyReport", v).apply()
     fun adhanAsset(ctx: Context): String = prefs(ctx).getString("adhanAsset", Adhan.DEFAULT) ?: Adhan.DEFAULT

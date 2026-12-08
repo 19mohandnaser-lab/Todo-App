@@ -19,6 +19,7 @@ object Reminders {
     const val ACTION_DEADLINE = "com.todoapp.app.DEADLINE"
     const val ACTION_DAILY = "com.todoapp.app.DAILY"
     const val ACTION_EXAM = "com.todoapp.app.EXAM"
+    const val ACTION_DIARY = "com.todoapp.app.DIARY"
     const val ACTION_CAPSULE = "com.todoapp.app.CAPSULE"
     const val ACTION_WEEKLY = "com.todoapp.app.WEEKLY"
     const val ACTION_MORNING = "com.todoapp.app.MORNING"
@@ -297,6 +298,17 @@ object Reminders {
         setAlarm(ctx, Days.millis(day, 20 * 60), pi)
     }
 
+    /** The evening review: the next time the chosen hour comes (on or off by the setting). */
+    fun scheduleDiary(ctx: Context) {
+        val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val pi = simple(ctx, ACTION_DIARY, 770041)
+        am.cancel(pi)
+        if (!AppSettings.diaryOn(ctx)) return
+        var day = Days.today()
+        while (Days.millis(day, AppSettings.diaryMin(ctx)) <= System.currentTimeMillis()) day = Days.offset(day, 1)
+        setAlarm(ctx, Days.millis(day, AppSettings.diaryMin(ctx)), pi)
+    }
+
     private fun apptIntent(ctx: Context, a: Appointment): PendingIntent =
         broadcast(ctx, ACTION_APPT, a.id, a.title, a.id.hashCode() + 7)
 
@@ -520,6 +532,12 @@ class ReminderReceiver : BroadcastReceiver() {
                     ctx, id.hashCode() + 61, "⏳ " + Lang.t("كبسولة الزمن اتفتحت", "Your time capsule is open"),
                     Lang.t("رسالة كتبتها لنفسك يوم ${Days.dayLabel(c.created)}. افتحها وشوفها", "A message you wrote to yourself on ${Days.dayLabel(c.created)}")
                 )
+            }
+            Reminders.ACTION_DIARY -> {
+                if (AppSettings.diaryOn(ctx) && !Diary.has(ctx, Days.today()))
+                    Reminders.notify(ctx, 770042, "🌙 " + Lang.t("يلا نقفل اليوم", "Let's close the day"),
+                        Lang.t("٣ أسئلة بسيطة قبل النوم. افتح التطبيق واكتب إجاباتك في دفتري", "Three quick questions before bed. Open the app and answer in your diary"))
+                Reminders.scheduleDiary(ctx)
             }
             Reminders.ACTION_WEEKLY -> {
                 if (AppSettings.weeklyReport(ctx))

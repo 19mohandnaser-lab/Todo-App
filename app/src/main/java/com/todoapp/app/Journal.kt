@@ -90,3 +90,31 @@ object WeekGoals {
 
     fun forWeek(ctx: Context, week: String) = load(ctx).filter { it.week == week }
 }
+
+/** The evening review: three short answers a day, kept as a diary. */
+object Diary {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("tasks", Context.MODE_PRIVATE)
+
+    val questions get() = listOf(
+        Lang.t("إيه أحسن حاجة حصلت النهارده؟", "What was the best thing today?"),
+        Lang.t("إيه اللي اتعلمته أو عملته؟", "What did you learn or get done?"),
+        Lang.t("إيه اللي هتعمله بكرة؟", "What will you do tomorrow?")
+    )
+
+    fun get(ctx: Context, day: String): List<String>? {
+        val raw = prefs(ctx).getString("diary_$day", null) ?: return null
+        return runCatching { val a = JSONArray(raw); List(a.length()) { a.getString(it) } }.getOrNull()
+    }
+
+    fun save(ctx: Context, day: String, answers: List<String>) {
+        val e = prefs(ctx).edit()
+        if (answers.all { it.isBlank() }) e.remove("diary_$day") else e.putString("diary_$day", JSONArray(answers).toString())
+        e.apply()
+    }
+
+    fun has(ctx: Context, day: String) = get(ctx, day) != null
+
+    /** Days that have an entry, newest first. */
+    fun days(ctx: Context): List<String> =
+        prefs(ctx).all.keys.filter { it.startsWith("diary_") }.map { it.removePrefix("diary_") }.sortedDescending()
+}
